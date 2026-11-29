@@ -1,17 +1,23 @@
-# Claude Code reviews every ready PR, and labels it マージ予約 when nothing needs fixing.
-# Make "review / verdict" a required check: it fails while Claude's findings remain.
+# Claude Code reviews a PR when it is opened ready or marked ready, and when asked with the label
+# レビュー依頼 (not on a person's push), and labels it マージ予約 when nothing needs fixing.
+# Make "review / verdict" a required check: it fails while Claude's findings remain, and on a head
+# nobody asked a review of.
 # The jobs live in shiroinock/workflows; change them there, not here.
 name: Claude のレビュー
 
 on:
   # pull_request (not pull_request_target): a fork's PR gets no secrets, and is skipped too.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # synchronize: the review does not run on a person's push, but "review / verdict" has to fail
+    # the new head and take マージ予約 back. labeled: the label レビュー依頼 asks for a review.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions: {}
 
 jobs:
   review:
+    # Skipping this calling job reports no "review / verdict", so the earlier one stands.
+    if: github.event.action != 'labeled' || github.event.label.name == 'レビュー依頼'
     uses: shiroinock/workflows/.github/workflows/claude-review.yml@main # zizmor: ignore[unpinned-uses] the owner's own shared jobs, followed at main on purpose
     permissions:
       contents: write
