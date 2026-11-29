@@ -8,10 +8,15 @@
 # one issue labelled あとで直す. Call it from templates/claude-code-review.yml.
 #
 # When Claude runs (to spend the subscription on fewer reviews): a PR is opened ready or reopened,
-# marked ready for review, or given the label レビュー依頼. A person's push does not run it: the
-# verdict job fails on the new head and takes マージ予約 back, so an earlier verdict never covers
-# newer commits. Pushes to a bot's PR, and pushes by a bot (Renovate, the fixes of
-# claude-fix-ci.yml and claude-fix-deps.yml), are still reviewed, since nobody is there to ask.
+# or marked ready for review, or someone asks with "Re-run all jobs" on the run. A person's push
+# does not run it: the verdict job fails on the new head and takes マージ予約 back, so an earlier
+# verdict never covers newer commits. Pushes to a bot's PR, and pushes by a bot (Renovate, the fixes
+# of claude-fix-ci.yml and claude-fix-deps.yml), are still reviewed, since nobody is there to ask.
+#
+# There is no label or comment to ask with: a run started by one would be a new check suite on the
+# same head, and GitHub reads required checks from the latest suite of a workflow, so a run that
+# reports no "review / verdict" (a label that is not the asking one) would hold the PR. A re-run
+# stays in its own suite.
 #
 # At most two jobs per run: Claude's read-only review, and one verdict job that does everything with
 # write access (the labels, auto-merge, the あとで直す issue, the notes). Every job is billed at least
@@ -62,21 +67,24 @@ jobs:
   review:
     # Same-repository branches only (only people who can push there), and not drafts: a draft PR is
     # opened at the start of the work, and is reviewed once it is marked ready. After that, only
-    # when asked (the label, which needs triage or write access), or on a push where the PR or the
-    # push is a bot's. The events not listed here leave the job skipped, and the verdict job fails.
+    # when asked (a re-run, which needs write access), or on a push where the PR or the push is a
+    # bot's. Otherwise the job is skipped, and the verdict job fails.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft &&
       (github.event.action == 'opened' ||
         github.event.action == 'reopened' ||
         github.event.action == 'ready_for_review' ||
-        (github.event.action == 'labeled' && github.event.label.name == 'レビュー依頼') ||
+        github.run_attempt > 1 ||
         (github.event.action == 'synchronize' &&
           (github.event.sender.type == 'Bot' || github.event.pull_request.user.type == 'Bot')))
-    # A newer review of the same PR cancels the one still running.
+    # A newer review of the same PR cancels the one still running. A re-run waits instead: it may be
+    # of an older head (the step below stops it), which must not cancel the newer head's review.
+    # GitHub keeps only one job waiting per group, so a later re-run can still replace a waiting
+    # one; that head stays failed until it is re-run again.
     concurrency:
       group: claude-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -88,6 +96,26 @@ jobs:
       result: ${{ steps.claude.outputs.structured_output }}
       skipped: ${{ steps.ran.outputs.skipped }}
     steps:
+      # A re-run keeps the head and the draft state of its event, while Claude reads the PR as it is
+      # now. Stop before spending anything unless both still hold.
+      - name: 再実行は、今の PR と合うか確かめる
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          now=$(gh pr view "$PR" --json headRefOid,isDraft)
+          if [ "$(jq -r .headRefOid <<<"$now")" != "$SHA" ]; then
+            echo "::error::この実行は古いコミットのもの。今のコミットの実行を「Re-run all jobs」にする"
+            exit 1
+          fi
+          if [ "$(jq -r .isDraft <<<"$now")" != false ]; then
+            echo "::error::下書きの PR はレビューしない。レビューできる状態にすると、レビューが走る"
+            exit 1
+          fi
+
       # The merge commit; HEAD^1..HEAD is exactly what the PR changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,8 +300,7 @@ jobs:
   # push), or a review that did not finish fails.
   #
   # This job must run on every event that reaches this workflow, never be skipped: GitHub counts a
-  # skipped required check as passed. A caller that wants an event ignored (a label other than
-  # レビュー依頼) skips its calling job, which reports no "review / verdict" at all.
+  # skipped required check as passed.
   #
   # The label from an earlier review is taken back here, at the end, not before the review: until
   # this job reports, this required check is missing on a new head, so auto-merge waits for it.
@@ -353,22 +380,6 @@ jobs:
             gh pr merge "$PR" --disable-auto || echo "自動マージは入っていない"
           else
             echo "ラベル「マージ予約」は付いていない"
-          fi
-
-      # Created here so it can be picked on the PR; taken off after every run, so that adding it again
-      # asks again (only adding it starts a run).
-      - name: ラベル「レビュー依頼」を用意して外す
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true # the label only asks for a review; it must not fail the verdict
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          gh label create レビュー依頼 --color 1d76db \
-            --description "付けると Claude がレビューする" 2>/dev/null || true
-          if gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx レビュー依頼; then
-            gh pr edit "$PR" --remove-label レビュー依頼
           fi
 
       # The code under Claude's earlier comments has changed; once a new review has read it, close
@@ -498,8 +509,8 @@ jobs:
             clean) echo "Claude のレビューで、直す指摘は無かった"; exit 0 ;;
             workflow_change) echo "::notice::.github/workflows を変える PR なので、Claude はレビューできない。手で見てマージする"; exit 0 ;;
             draft) echo "::error::下書きの PR はレビューしない。レビューできる状態にすると、レビューが走る" ;;
-            unreviewed) echo "::error::このコミットは Claude がまだレビューしていない(push ではレビューしない)。直し終えたら、下書きに戻してから「Ready for review」にする(呼び出し側が labeled を受けていれば、ラベル「レビュー依頼」でもよい)" ;;
+            unreviewed) echo "::error::このコミットは Claude がまだレビューしていない(push ではレビューしない)。直し終えたら、この実行の「Re-run all jobs」か、下書きに戻してから「Ready for review」で、レビューを頼む" ;;
             unfinished) echo "::error::Claude のレビューが終わらなかった($RESULT)。「review」のログを見る" ;;
-            *) echo "::error::Claude のレビューに直す指摘がある($FINDINGS 件)。PR のコメントを見て直し、push してからレビューを頼む(下書きに戻して「Ready for review」。呼び出し側が labeled を受けていれば、ラベル「レビュー依頼」でもよい)" ;;
+            *) echo "::error::Claude のレビューに直す指摘がある($FINDINGS 件)。PR のコメントを見て直し、push してからレビューを頼む(新しい実行の「Re-run all jobs」か、下書きに戻して「Ready for review」)" ;;
           esac
           exit 1

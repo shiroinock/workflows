@@ -8,16 +8,12 @@ name: Claude のレビュー
 on:
   # pull_request (not pull_request_target): a fork's PR gets no secrets, and is skipped too.
   pull_request:
-    # synchronize: the review does not run on a person's push, but "review / verdict" has to fail
-    # the new head and take マージ予約 back. labeled: the label レビュー依頼 asks for a review.
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
 
 jobs:
   review:
-    # Skipping this calling job reports no "review / verdict", so the earlier one stands.
-    if: github.event.action != 'labeled' || github.event.label.name == 'レビュー依頼'
     # The same commit as this file; the newer $/ syntax is not used until it is confirmed for
     # reusable workflows.
     uses: ./.github/workflows/claude-review.yml # zizmor: ignore[self-repository]
