@@ -1,5 +1,7 @@
-# Claude Code reviews every ready PR, and labels it マージ予約 when nothing needs fixing.
-# Make "review / verdict" a required check: it fails while Claude's findings remain.
+# Claude Code reviews a PR when it is opened ready or marked ready, and when asked with "Re-run all
+# jobs" (not on a person's push), and labels it マージ予約 when nothing needs fixing.
+# Make "review / verdict" a required check: it fails while Claude's findings remain, and on a head
+# nobody asked a review of. synchronize stays below so that it fails the new head.
 # The jobs live in shiroinock/workflows; change them there, not here.
 name: Claude のレビュー
 
