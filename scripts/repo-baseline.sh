@@ -163,8 +163,12 @@ declined() { # <repo> <ref>
   elif [[ "$text" != *"HTTP 404"* ]]; then
     return 2
   fi
+  # A retired caller counts only when that PR deleted it: a PR that put it in (opened before it was
+  # retired) is no reason to keep it now.
+  local retired_paths t
+  retired_paths=$(for t in "${RETIRED_TEMPLATES[@]}"; do printf '"%s",' "$(dest_of "$t")"; done)
   prs=$(gh pr list -R "$1" --head "$BRANCH" --state closed --limit 100 --json mergedAt,files \
-    --jq '.[] | select(.mergedAt == null) | .files[].path' 2>/dev/null) || return 2
+    --jq ".[] | select(.mergedAt == null) | .files[] | select(.changeType == \"DELETED\" or (.path | IN(${retired_paths%,}) | not)) | .path" 2>/dev/null) || return 2
   printf '%s\n' "$prs" | grep .
   return 0
 }
@@ -195,8 +199,8 @@ retired_deletions() { # <repo> <ref> <declined paths>
 # Nothing is missing, but an open baseline PR may still carry only the retired templates (opened
 # before they were retired): merging it would bring the retired callers in, so close it. A PR that
 # holds anything else is left alone.
-retired_pr_close() { # <full>
-  local full=$1 pr pr_files f r keep
+retired_pr_close() { # <full> <declined paths>
+  local full=$1 declined_paths=$2 pr pr_files f r keep
   if ! pr=$(gh pr list -R "$full" --head "$BRANCH" --state open --json number,isCrossRepository \
     --jq '[.[] | select(.isCrossRepository | not)][0].number // empty' 2>/dev/null); then
     fail "   共通のワークフロー: 開いた PR を確かめられなかった(退役したテンプレートだけの PR を閉じる手順)"
@@ -209,7 +213,25 @@ retired_pr_close() { # <full>
     return
   fi
   [ -n "$pr_files" ] || return
-  grep -q '^removed ' <<<"$pr_files" && return
+  if grep -q '^removed ' <<<"$pr_files"; then
+    # Its own deletion of retired callers is closed when the repository has since declined every one
+    # (.github/baseline-skip); any other PR that deletes a file is a person's, and left alone.
+    while read -r keep f; do
+      [ "$keep" = removed ] || return
+      grep -qxF "$f" <<<"$declined_paths" || return
+      for r in "${RETIRED_TEMPLATES[@]}"; do
+        [ "$f" = "$(dest_of "$r")" ] && continue 2
+      done
+      return
+    done <<<"$pr_files"
+    if gh pr close "$pr" -R "$full" --delete-branch \
+      --comment "退役した呼び出しを消さないと決めてあるので、消す PR は閉じます(repo-baseline)。" > /dev/null 2>&1; then
+      echo "   共通のワークフロー: 消さないと決めてある退役した呼び出しの PR #$pr を閉じた"
+    else
+      fail "   共通のワークフロー: 消さないと決めてある退役した呼び出しの PR #$pr を閉じられなかった"
+    fi
+    return
+  fi
   while read -r _ f; do
     keep=1
     for r in "${RETIRED_TEMPLATES[@]}"; do
@@ -227,7 +249,7 @@ retired_pr_close() { # <full>
 
 workflows_step() { # <full> <private> <default branch> <empty>
   local full=$1 private=$2 default=$3 empty=$4 t dest r skip=""
-  local files=() updated=() deleted=()
+  local files=() updated=() deleted=() deletions_unknown=false
   rm -rf "$work/updated"
   if [ "$empty" = false ]; then
     if ! skip=$(declined "$full" "$default"); then
@@ -285,12 +307,13 @@ workflows_step() { # <full> <private> <default branch> <empty>
     if del=$(retired_deletions "$full" "$default" "$skip"); then
       mapfile -t deleted < <(grep . <<<"$del")
     else
+      deletions_unknown=true
       fail "   共通のワークフロー: 退役した呼び出しの写しがあるか確かめられなかったので、削除は飛ばす"
     fi
   fi
   if [ "${#files[@]}" -eq 0 ] && [ "${#updated[@]}" -eq 0 ] && [ "${#deleted[@]}" -eq 0 ]; then
     if [ "$empty" = false ]; then
-      retired_pr_close "$full"
+      retired_pr_close "$full" "$skip"
     fi
     echo "   共通のワークフロー: そろっている"
     return
@@ -362,8 +385,13 @@ workflows_step() { # <full> <private> <default branch> <empty>
       fail "   共通のワークフロー: PR #$pr のファイルを読めなかったので飛ばす"
       return
     fi
-    if [ -n "$removed" ] && [ -n "$(comm -23 <(sort <<<"$removed") <(for t in "${RETIRED_TEMPLATES[@]}"; do dest_of "$t"; done | sort))" ]; then
+    if [ -n "$removed" ] && [ -n "$(comm -23 <(sort <<<"$removed") <(printf '%s\n' "${deleted[@]}" | grep . | sort))" ]; then
       echo "   共通のワークフロー: 足りない($names)。PR #$pr はファイルを消しているので、触らない"
+      return
+    fi
+    # Its own deletions cannot be told from a person's while the callers could not be listed.
+    if [ -n "$removed" ] && [ "$deletions_unknown" = true ]; then
+      echo "   共通のワークフロー: 足りない($names)。PR #$pr はファイルを消していて、退役した呼び出しを確かめられなかったので、触らない"
       return
     fi
     pr_files=$(sort <<<"$pr_files")
@@ -393,7 +421,7 @@ workflows_step() { # <full> <private> <default branch> <empty>
         [ "$?" = 1 ] || same=false
       done
       if [ "$same" = true ]; then
-        echo "   共通のワークフロー: 足りない($names)。入れる PR #$pr がもうある"
+        echo "   共通のワークフロー: 足りない($names)。PR #$pr がもうある"
         return
       fi
     fi
@@ -418,7 +446,7 @@ workflows_step() { # <full> <private> <default branch> <empty>
   } | jq -s .)
   if ! tree=$(jq -n --arg b "$base_tree" --argjson e "$entries" '{base_tree: $b, tree: $e}' |
       gh api "repos/$full/git/trees" --input - --jq .sha 2>/dev/null) ||
-    ! commit=$(jq -n --arg t "$tree" --arg p "$base" --arg m "共通のワークフローを入れる" '{message: $m, tree: $t, parents: [$p]}' |
+    ! commit=$(jq -n --arg t "$tree" --arg p "$base" --arg m "共通のワークフローを合わせる" '{message: $m, tree: $t, parents: [$p]}' |
       gh api "repos/$full/git/commits" --input - --jq .sha 2>/dev/null); then
     fail "   共通のワークフロー: コミットを作れなかった(トークンに Workflows の書き込みがあるか)"
     return
@@ -481,14 +509,14 @@ $added_list$updated_list$deleted_list
 - この PR を閉じる(マージしない)と、ここにあるファイルはもう入れません。あとから共通に足されたテンプレートは、また PR で出ます。
 - このリポジトリに共通の設定を一切入れたくないときは、トピック \`$SKIP_TOPIC\` を付けます。$dept_note"
   if [ -n "$pr" ]; then
-    if gh pr edit "$pr" -R "$full" --body "$body" > /dev/null 2>&1; then
+    if gh pr edit "$pr" -R "$full" --title "$title" --body "$body" > /dev/null 2>&1; then
       echo "   共通のワークフロー: PR #$pr を今のテンプレートに合わせて作り直した($names)"
     else
       fail "   共通のワークフロー: PR #$pr のブランチは作り直したが、本文を直せなかった"
     fi
   elif pr=$(gh pr create -R "$full" --head "$BRANCH" --base "$default" \
       --title "$title" --body "$body" 2>/dev/null); then
-    echo "   共通のワークフロー: 入れる PR を出した($names): $(show_url "$pr")"
+    echo "   共通のワークフロー: PR を出した($names): $(show_url "$pr")"
   else
     fail "   共通のワークフロー: PR を出せなかった"
   fi
