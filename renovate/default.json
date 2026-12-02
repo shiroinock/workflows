@@ -42,7 +42,7 @@
     },
     {
       "description": "minor と patch は1つの PR にまとめる",
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
       "groupName": "minor と patch の更新"
     },
     {
@@ -52,7 +52,7 @@
     },
     {
       "description": "patch・pin・digest は、検査が通れば Renovate が自動でマージする(GitHub の自動マージを使うので、ルールセットの必須の検査を待つ)。workflow を変える PR は GITHUB_TOKEN ではマージできないが、Renovate のアプリはできる。major は含めない(手でマージする)",
-      "matchUpdateTypes": ["patch", "pin", "digest"],
+      "matchUpdateTypes": ["patch", "pin", "pinDigest", "digest"],
       "automerge": true,
       "automergeType": "pr",
       "platformAutomerge": true

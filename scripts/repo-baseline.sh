@@ -301,9 +301,18 @@ workflows_step() { # <full> <private> <default branch> <empty>
     # now (the zizmor comments, say) and runs the checks the branch asks for now. Not when it
     # changes a file outside the templates' places (a .github/baseline-skip a person wrote), and not
     # when it already holds the same.
-    local pr_files all_dests
+    local pr_files all_dests removed
     if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[].filename' 2>/dev/null); then
       fail "   共通のワークフロー: PR #$pr のファイルを読めなかったので飛ばす"
+      return
+    fi
+    # A PR that deletes a file (a person's cleanup of a retired caller) is left as it is.
+    if ! removed=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | select(.status == "removed") | .filename' 2>/dev/null); then
+      fail "   共通のワークフロー: PR #$pr のファイルを読めなかったので飛ばす"
+      return
+    fi
+    if [ -n "$removed" ]; then
+      echo "   共通のワークフロー: 足りない($names)。PR #$pr はファイルを消しているので、触らない"
       return
     fi
     pr_files=$(sort <<<"$pr_files")
@@ -387,7 +396,7 @@ $(for dest in "${updated[@]}"; do echo "- \`$dest\`"; done)
   body="shiroinock/workflows の \`templates/\` に合わせます(\`repo-baseline\` が出した PR です)。
 $added_list$updated_list
 - すでにあるファイルは、上の zizmor のコメントのほかは書き換えていません。
-- \`.github/workflows\` を変える PR なので、Claude のレビューは走りません。手で見てマージします。
+- \`.github/workflows\` を変える PR なので、手で見てマージします。
 - 開いている間は、見回りがこの PR を今の既定ブランチと今のテンプレートに合わせて作り直します(中身が同じなら触りません)。このブランチでテンプレートの写しを書き換えても、作り直すと戻ります。
 - 入れたくないものは、このブランチで消し、そのファイル名(\`templates/\` での名前、例 \`claude-fix-ci.yml\`)を \`.github/baseline-skip\` に1行ずつ書いてからマージします。書かないと、次の見回りでまた入れる PR が出ます。
 - この PR を閉じる(マージしない)と、ここにあるファイルはもう入れません。あとから共通に足されたテンプレートは、また PR で出ます。
