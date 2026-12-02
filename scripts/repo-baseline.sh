@@ -227,10 +227,18 @@ retired_pr_close() { # <full>
       return
     fi
     [ "$title" = "$TITLE_DELETE" ] || [ "$title" = "$TITLE_BOTH" ] || return
+    # Its files must be retired callers it deletes, or templates it puts in (already there now, so
+    # nothing is missing); anything else in it is a person's, and the PR stays.
+    local tdest
     while read -r keep f; do
-      [ "$keep" = removed ] || return
-      for r in "${RETIRED_TEMPLATES[@]}"; do
-        [ "$f" = "$(dest_of "$r")" ] && continue 2
+      if [ "$keep" = removed ]; then
+        for r in "${RETIRED_TEMPLATES[@]}"; do
+          [ "$f" = "$(dest_of "$r")" ] && continue 2
+        done
+        return
+      fi
+      for tdest in "$TEMPLATES_DIR"/*; do
+        [ "$f" = "$(dest_of "$(basename "$tdest")")" ] && continue 2
       done
       return
     done <<<"$pr_files"
