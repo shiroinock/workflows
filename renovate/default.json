@@ -53,7 +53,7 @@
       "groupName": "GitHub Actions"
     },
     {
-      "description": "patch・pin・digest は、検査が通れば Renovate が自動でマージする(GitHub の自動マージを使うので、ルールセットの必須の検査を待つ)。workflow を変える PR は GITHUB_TOKEN ではマージできないが、Renovate のアプリはできる。major は含めない(手でマージする)",
+      "description": "patch・pin・digest は、検査が通れば Renovate が自動でマージする(platformAutomerge:false なので Renovate 自身がマージし、枝のすべての検査が通るのを待つ)。workflow を変える PR は GITHUB_TOKEN ではマージできないが、Renovate のアプリはできる。major は含めない(手でマージする)",
       "matchUpdateTypes": ["patch", "pin", "pinDigest", "digest"],
       "automerge": true,
       "automergeType": "pr"

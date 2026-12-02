@@ -48,7 +48,7 @@ PR の上での Claude のレビューは止めた(Claude の枠の上限を避�
 
 ### 依存の更新のマージ
 
-共通の Renovate 設定(`renovate/default.json`)は、patch・pin・digest と、0.x でない minor を、検査が通れば Renovate 自身がマージする(`platformAutomerge: false`。GitHub の自動マージは使わず、Renovate が CI の結果を見てマージする)。ただし**既定は自動マージを切ってあり**、許すのは、ルールセットの必須の検査にテストの CI(pinact 以外)があるリポジトリだけ(`renovate/default.json` の末尾のルールの `matchRepositories` に、`!shiroinock/<名前>` の形で並べてある)。`repo-new` で作った新しいリポジトリ、必須の検査が無いリポジトリ、pinact だけのリポジトリは入らない。許すリポジトリを増やすには、そのリポジトリのルールセットの必須の検査にテストの CI を足し、`!shiroinock/<名前>` を一覧に足す PR を出す。major は PR を出さず Dependency Dashboard に載せ、出した PR は手でマージする。lockFileMaintenance も手でマージする。人や bot(Claude の直しを含む)が枝に push した PR は、Renovate が「編集された PR」として扱い、自動マージしない。
+共通の Renovate 設定(`renovate/default.json`)は、patch・pin・digest と、0.x でない minor を、枝のすべての検査が通れば Renovate 自身がマージする(`platformAutomerge: false`。GitHub の自動マージは使わない)。ただし**既定は自動マージを切ってあり**、許すのは、ルールセットの必須の検査にテストの CI(pinact 以外)があるリポジトリだけ(`renovate/default.json` の末尾のルールの `matchRepositories` に、`!shiroinock/<名前>` の形で並べてある)。`repo-new` で作った新しいリポジトリ、必須の検査が無いリポジトリ、pinact だけのリポジトリは入らない。許すリポジトリを増やすには、そのリポジトリのルールセットの必須の検査にテストの CI を足し、`!shiroinock/<名前>` を一覧に足す PR を出す。major は PR を出さず Dependency Dashboard に載せ、出した PR は手でマージする。lockFileMaintenance も手でマージする。人や bot(Claude の直しを含む)が枝に push した PR は、Renovate が「編集された PR」として扱い、自動マージしない。
 
 ## 入れ方
 
