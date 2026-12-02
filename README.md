@@ -48,7 +48,7 @@ PR の上での Claude のレビューは止めた(Claude の枠の上限を避�
 
 ### 依存の更新のマージ
 
-共通の Renovate 設定(`renovate/default.json`)が、patch・pin・digest と、0.x でない minor を、検査が通れば自動でマージする(GitHub の自動マージを使い、ルールセットの必須の検査を待つ)。major は PR を出さず Dependency Dashboard に載せ、出した PR は手でマージする。lockFileMaintenance も手でマージする。必須の検査が無い、または pinact だけのリポジトリでは自動マージがすぐ入ってしまうので、`renovate/default.json` の末尾のルール(`matchRepositories`)で自動マージを切ってある。そのリポジトリでテストの CI を必須の検査にしたら、そのリポジトリをこのリストから外して自動マージを戻す。
+共通の Renovate 設定(`renovate/default.json`)は、patch・pin・digest と、0.x でない minor を、検査が通れば Renovate 自身がマージする(`platformAutomerge: false`。GitHub の自動マージは使わず、Renovate が CI の結果を見てマージする)。ただし**既定は自動マージを切ってあり**、許すのは、ルールセットの必須の検査にテストの CI(pinact 以外)があるリポジトリだけ(`renovate/default.json` の末尾のルールの `matchRepositories` に、`!shiroinock/<名前>` の形で並べてある)。`repo-new` で作った新しいリポジトリ、必須の検査が無いリポジトリ、pinact だけのリポジトリは入らない。許すリポジトリを増やすには、そのリポジトリのルールセットの必須の検査にテストの CI を足し、`!shiroinock/<名前>` を一覧に足す PR を出す。major は PR を出さず Dependency Dashboard に載せ、出した PR は手でマージする。lockFileMaintenance も手でマージする。人や bot(Claude の直しを含む)が枝に push した PR は、Renovate が「編集された PR」として扱い、自動マージしない。
 
 ## 入れ方
 
@@ -59,7 +59,7 @@ PR の上での Claude のレビューは止めた(Claude の枠の上限を避�
 2. `claude.yml`・`claude-fix-ci.yml`・`claude-fix-deps.yml` を使うなら、シークレット `CLAUDE_CODE_OAUTH_TOKEN` を登録する(`claude setup-token` で発行したもの)。
 3. [Claude の GitHub App](https://github.com/apps/claude) をそのリポジトリに入れる。
 4. アクションを SHA で固定する(`nix run github:shiroinock/workflows#pinact -- run`)。`templates/pinact.yml` を置くと、固定していないアクションのある PR と、共通の静的ルールに引っかかる PR を落とす(`pinact / pinact`)。固定した SHA は、共通の Renovate 設定(`helpers:pinGitHubActionDigests`)が上げ、あとから足したアクションも固定する。
-5. 既定ブランチのルールセットで、CI のチェックを必須にする。必須のチェックが無いと、Renovate の自動マージは CI の結果を待たずにすぐマージする。
+5. 既定ブランチのルールセットで、テストの CI を必須にする。必須にしたら、`renovate/default.json` の自動マージを許す一覧(末尾のルール)にそのリポジトリを足すと、Renovate の自動マージが入る。
 
 ## 新しいリポジトリに共通の設定を入れる
 
