@@ -6,7 +6,7 @@
 # (deploys on push, schedules) and the shared workflows that are not code checks are skipped.
 #
 # Claude commits and pushes inside the action, where git is set up with the Claude GitHub App's
-# token, so that the push starts the CI and the review again (a push with GITHUB_TOKEN would
+# token, so that the push starts the CI again (a push with GITHUB_TOKEN would
 # not). The action revokes that token when it ends, so no later step can push with it. Claude may
 # run only a bare `git push`, to the PR's branch set up beforehand; force-pushing is not allowed.
 #
@@ -378,7 +378,7 @@ jobs:
           summary=$(printf '%s' "$RESULT" | jq -r '.summary // ""' 2>/dev/null || true)
           result=$(printf '%s' "$RESULT" | jq -r '.result // ""' 2>/dev/null || true)
           if [ "$PUSHED" = "true" ]; then
-            gh pr comment "$PR" --body "$(printf 'CI の失敗（%s）を Claude が直して push しました。CI とレビューが走り直します。\n\n%s' "$RUN_URL" "$summary")"
+            gh pr comment "$PR" --body "$(printf 'CI の失敗（%s）を Claude が直して push しました。CI が走り直します。\n\n%s' "$RUN_URL" "$summary")"
             exit 0
           fi
           # Someone pushed while Claude was fixing: that push starts a newer CI, which decides

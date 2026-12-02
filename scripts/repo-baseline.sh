@@ -9,7 +9,6 @@
 #     (scripts/zizmor-ignores.awk。テンプレートと同じ共通のジョブを呼ぶ写しだけで、書き換えた行には触らない)。足すものがあれば同じ PR に入れる。
 #     dept.yml は、ルートに dept が読めるロックファイル(pnpm-lock.yaml か package-lock.json)がある
 #     リポジトリにだけ入れる(無いと毎回失敗するため)。
-#     非公開のリポジトリでは、merge-reservation.yml の schedule を外す(Actions の無料枠を食うため)。
 #     空のリポジトリには最初のコミットとして入れ、中身のあるリポジトリには PR を出す。
 #     その PR が開いたままなら、今の既定ブランチの上に作り直し、今のテンプレートに合わせる(中身が
 #     同じなら触らない)。PR がテンプレートの置き場所のほかのファイル(.github/baseline-skip など)を
@@ -50,6 +49,9 @@ CLAUDE_TOKEN_OP_REF="${CLAUDE_TOKEN_OP_REF:-op://AI-Shared/6kqqyn7mxdgvbx64e5gqi
 RULESET_NAME="main を守る"
 BRANCH="chore/common-workflows"
 SKIP_TOPIC="no-baseline"
+# Templates that were retired (the Claude review and the label マージ予約). They are no longer put
+# into a repository; the names are kept only to tell an old baseline PR's files from a person's.
+RETIRED_TEMPLATES=(claude-code-review.yml merge-reservation.yml)
 
 if [ "$#" -gt 0 ]; then
   repos=("$@")
@@ -96,18 +98,7 @@ dest_of() {
 
 # The template as it goes into this repository.
 render() { # <template file> <private>
-  if [ "$2" = true ] && [ "$(basename "$1")" = merge-reservation.yml ]; then
-    # Drop the schedule, its cron line and the comments just above it; a private repository pays
-    # for every run.
-    awk '
-      /^  #/ { held = held $0 "\n"; next }
-      /^  schedule:/ { held = ""; skip = 1; next }
-      skip && /^    - cron:/ { next }
-      { printf "%s", held; held = ""; skip = 0; print }
-      END { printf "%s", held }' "$1"
-  else
-    cat "$1"
-  fi
+  cat "$1"
 }
 
 # 0: the API answered; 1: it answered with the given status (the "not there" case); 2: any other
@@ -166,6 +157,39 @@ declined() { # <repo> <ref>
   return 0
 }
 
+# Nothing is missing, but an open baseline PR may still carry only the retired templates (opened
+# before they were retired): merging it would bring the retired callers in, so close it. A PR that
+# holds anything else is left alone.
+retired_pr_close() { # <full>
+  local full=$1 pr pr_files f r keep
+  if ! pr=$(gh pr list -R "$full" --head "$BRANCH" --state open --json number,isCrossRepository \
+    --jq '[.[] | select(.isCrossRepository | not)][0].number // empty' 2>/dev/null); then
+    fail "   共通のワークフロー: 開いた PR を確かめられなかった(退役したテンプレートだけの PR を閉じる手順)"
+    return
+  fi
+  [ -n "$pr" ] || return
+  # A PR that deletes a file (somebody's cleanup of a retired caller) is left alone, whatever else it holds.
+  if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | "\(.status) \(.filename)"' 2>/dev/null); then
+    fail "   共通のワークフロー: PR #$pr のファイルを読めなかった(退役したテンプレートだけの PR を閉じる手順)"
+    return
+  fi
+  [ -n "$pr_files" ] || return
+  grep -q '^removed ' <<<"$pr_files" && return
+  while read -r _ f; do
+    keep=1
+    for r in "${RETIRED_TEMPLATES[@]}"; do
+      [ "$f" = "$(dest_of "$r")" ] && keep=0
+    done
+    [ "$keep" = 1 ] && return
+  done <<<"$pr_files"
+  if gh pr close "$pr" -R "$full" --delete-branch \
+    --comment "退役した共通のワークフロー(Claude のレビューとマージ予約)だけを入れる PR なので閉じます(repo-baseline)。" > /dev/null 2>&1; then
+    echo "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じた"
+  else
+    fail "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じられなかった"
+  fi
+}
+
 workflows_step() { # <full> <private> <default branch> <empty>
   local full=$1 private=$2 default=$3 empty=$4 t dest r skip=""
   local files=() updated=()
@@ -220,6 +244,9 @@ workflows_step() { # <full> <private> <default branch> <empty>
     files+=("$t")
   done
   if [ "${#files[@]}" -eq 0 ] && [ "${#updated[@]}" -eq 0 ]; then
+    if [ "$empty" = false ]; then
+      retired_pr_close "$full"
+    fi
     echo "   共通のワークフロー: そろっている"
     return
   fi
@@ -275,13 +302,27 @@ workflows_step() { # <full> <private> <default branch> <empty>
     # now (the zizmor comments, say) and runs the checks the branch asks for now. Not when it
     # changes a file outside the templates' places (a .github/baseline-skip a person wrote), and not
     # when it already holds the same.
-    local pr_files all_dests
+    local pr_files all_dests removed
     if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[].filename' 2>/dev/null); then
       fail "   共通のワークフロー: PR #$pr のファイルを読めなかったので飛ばす"
       return
     fi
+    # A PR that deletes a file (a person's cleanup of a retired caller) is left as it is.
+    if ! removed=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | select(.status == "removed") | .filename' 2>/dev/null); then
+      fail "   共通のワークフロー: PR #$pr のファイルを読めなかったので飛ばす"
+      return
+    fi
+    if [ -n "$removed" ]; then
+      echo "   共通のワークフロー: 足りない($names)。PR #$pr はファイルを消しているので、触らない"
+      return
+    fi
     pr_files=$(sort <<<"$pr_files")
-    all_dests=$(for t in "$TEMPLATES_DIR"/*; do dest_of "$(basename "$t")"; done | sort)
+    # The retired templates count as the templates' places too, so that a PR opened before they were
+    # retired is made again without them instead of being left as "a person's work".
+    all_dests=$({
+      for t in "$TEMPLATES_DIR"/*; do dest_of "$(basename "$t")"; done
+      for t in "${RETIRED_TEMPLATES[@]}"; do dest_of "$t"; done
+    } | sort)
     if [ -n "$(comm -23 <(grep . <<<"$pr_files") <(grep . <<<"$all_dests"))" ]; then
       echo "   共通のワークフロー: 足りない($names)。PR #$pr はテンプレートのほかのファイルも変えているので、触らない"
       return
@@ -356,7 +397,7 @@ $(for dest in "${updated[@]}"; do echo "- \`$dest\`"; done)
   body="shiroinock/workflows の \`templates/\` に合わせます(\`repo-baseline\` が出した PR です)。
 $added_list$updated_list
 - すでにあるファイルは、上の zizmor のコメントのほかは書き換えていません。
-- \`.github/workflows\` を変える PR なので、Claude のレビューは走りません。手で見てマージします。
+- \`.github/workflows\` を変える PR なので、手で見てマージします。
 - 開いている間は、見回りがこの PR を今の既定ブランチと今のテンプレートに合わせて作り直します(中身が同じなら触りません)。このブランチでテンプレートの写しを書き換えても、作り直すと戻ります。
 - 入れたくないものは、このブランチで消し、そのファイル名(\`templates/\` での名前、例 \`claude-fix-ci.yml\`)を \`.github/baseline-skip\` に1行ずつ書いてからマージします。書かないと、次の見回りでまた入れる PR が出ます。
 - この PR を閉じる(マージしない)と、ここにあるファイルはもう入れません。あとから共通に足されたテンプレートは、また PR で出ます。

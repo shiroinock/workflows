@@ -6,6 +6,8 @@
   "labels": ["依存の更新"],
   "prConcurrentLimit": 5,
   "prHourlyLimit": 0,
+  "automerge": false,
+  "platformAutomerge": false,
   "nix": {
     "enabled": true
   },
@@ -42,13 +44,32 @@
     },
     {
       "description": "minor と patch は1つの PR にまとめる",
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
       "groupName": "minor と patch の更新"
     },
     {
-      "description": "GitHub Actions はまとめて別の PR にする(GITHUB_TOKEN でマージできないので手でマージする)",
+      "description": "GitHub Actions はまとめて別の PR にする",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "patch・pin・digest は、検査が通れば Renovate が自動でマージする(platformAutomerge:false なので Renovate 自身がマージし、枝のすべての検査が通るのを待つ)。workflow を変える PR は GITHUB_TOKEN ではマージできないが、Renovate のアプリはできる。major は含めない(手でマージする)",
+      "matchUpdateTypes": ["patch", "pin", "pinDigest", "digest"],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "minor も同じく自動でマージする。ただし 0.x は minor で壊れることがあるので手でマージする",
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "!/^v?0/",
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "0.x の minor は自動マージの対象外なので、別のグループにする(同じグループに入れると、一緒に出た patch まで手でマージすることになる)",
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0/",
+      "groupName": "0.x の minor の更新"
     },
     {
       "description": "major の版上げは PR を出さず、Dependency Dashboard の一覧に載せるだけにする。上げたいときに、そこでチェックを入れると PR が出る。major は合う合わないの判断が要ることが多く、自動で出すと止まった PR が溜まるため",
@@ -80,8 +101,28 @@
       "groupName": "共通の workflow",
       "schedule": ["at any time"],
       "automerge": true,
-      "automergeType": "pr",
-      "platformAutomerge": true
+      "automergeType": "pr"
+    },
+    {
+      "description": "自動マージを許すのは、ルールセットの必須の検査にテストの CI(pinact 以外)があるリポジトリだけ。ここに並べたもの以外(必須の検査が無い・pinact だけ・repo-new で作った新しいもの)は自動マージを切る。許すリポジトリを増やすときは、必須の検査にテストの CI を足してから、下の「!」の一覧に足す。すべて否定のパターンなので、一覧に無いリポジトリがすべて当たる",
+      "matchRepositories": [
+        "!shiroinock/darts-platform",
+        "!shiroinock/Darts-Score-Trainer",
+        "!shiroinock/DartsBarrelsDatabase",
+        "!shiroinock/dept",
+        "!shiroinock/disk-sweep",
+        "!shiroinock/keycap-studio",
+        "!shiroinock/lievre",
+        "!shiroinock/life-platform",
+        "!shiroinock/nv-atlas",
+        "!shiroinock/shirodarts.com",
+        "!shiroinock/ts-template",
+        "!shiroinock/video-prosody",
+        "!shiroinock/video-prosody-youtube",
+        "!shiroinock/workflows",
+        "!shiroinock/zsh-lab"
+      ],
+      "automerge": false
     }
   ]
 }

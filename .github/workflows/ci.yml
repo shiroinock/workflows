@@ -7,7 +7,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # merge-reservation-self.yml starts it on main after a merge GITHUB_TOKEN made (which sends no push).
+  # Kept so that it can be started by hand.
   workflow_dispatch:
 
 permissions: {}
