@@ -162,9 +162,17 @@ declined() { # <repo> <ref>
 # holds anything else is left alone.
 retired_pr_close() { # <full>
   local full=$1 pr pr_files f r keep
-  pr=$(gh pr list -R "$full" --head "$BRANCH" --state open --json number --jq '.[0].number // empty' 2>/dev/null) || return
+  if ! pr=$(gh pr list -R "$full" --head "$BRANCH" --state open --json number,isCrossRepository \
+    --jq '[.[] | select(.isCrossRepository | not)][0].number // empty' 2>/dev/null); then
+    fail "   共通のワークフロー: 開いた PR を確かめられなかった(退役したテンプレートだけの PR を閉じる手順)"
+    return
+  fi
   [ -n "$pr" ] || return
-  pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[].filename' 2>/dev/null) || return
+  # Only files the PR adds or changes count: a PR that deletes a retired caller is somebody's cleanup.
+  if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | select(.status != "removed") | .filename' 2>/dev/null); then
+    fail "   共通のワークフロー: PR #$pr のファイルを読めなかった(退役したテンプレートだけの PR を閉じる手順)"
+    return
+  fi
   [ -n "$pr_files" ] || return
   while IFS= read -r f; do
     keep=1
