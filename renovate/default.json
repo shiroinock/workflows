@@ -60,10 +60,16 @@
     {
       "description": "minor も同じく自動でマージする。ただし 0.x は minor で壊れることがあるので手でマージする",
       "matchUpdateTypes": ["minor"],
-      "matchCurrentVersion": "!/^0/",
+      "matchCurrentVersion": "!/^v?0/",
       "automerge": true,
       "automergeType": "pr",
       "platformAutomerge": true
+    },
+    {
+      "description": "0.x の minor は自動マージの対象外なので、別のグループにする(同じグループに入れると、一緒に出た patch まで手でマージすることになる)",
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0/",
+      "groupName": "0.x の minor の更新"
     },
     {
       "description": "major の版上げは PR を出さず、Dependency Dashboard の一覧に載せるだけにする。上げたいときに、そこでチェックを入れると PR が出る。major は合う合わないの判断が要ることが多く、自動で出すと止まった PR が溜まるため",
