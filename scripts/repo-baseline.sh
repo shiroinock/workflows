@@ -168,13 +168,14 @@ retired_pr_close() { # <full>
     return
   fi
   [ -n "$pr" ] || return
-  # Only files the PR adds or changes count: a PR that deletes a retired caller is somebody's cleanup.
-  if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | select(.status != "removed") | .filename' 2>/dev/null); then
+  # A PR that deletes a file (somebody's cleanup of a retired caller) is left alone, whatever else it holds.
+  if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | "\(.status) \(.filename)"' 2>/dev/null); then
     fail "   共通のワークフロー: PR #$pr のファイルを読めなかった(退役したテンプレートだけの PR を閉じる手順)"
     return
   fi
   [ -n "$pr_files" ] || return
-  while IFS= read -r f; do
+  grep -q '^removed ' <<<"$pr_files" && return
+  while read -r _ f; do
     keep=1
     for r in "${RETIRED_TEMPLATES[@]}"; do
       [ "$f" = "$(dest_of "$r")" ] && keep=0
