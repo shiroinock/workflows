@@ -267,7 +267,7 @@ retired_pr_close() { # <full>
 
 workflows_step() { # <full> <private> <default branch> <empty>
   local full=$1 private=$2 default=$3 empty=$4 t dest r skip=""
-  local files=() updated=() deleted=() deletions_unknown=false
+  local files=() updated=() deleted=() deletions_unknown=false skipped_unknown=false
   rm -rf "$work/updated"
   if [ "$empty" = false ]; then
     if ! skip=$(declined "$full" "$default"); then
@@ -312,6 +312,7 @@ workflows_step() { # <full> <private> <default branch> <empty>
       r=$?
       [ "$r" = 1 ] && continue
       if [ "$r" = 2 ]; then
+        skipped_unknown=true
         fail "   共通のワークフロー: dept が読めるロックファイルがあるか確かめられなかったので、dept.yml は飛ばす"
         continue
       fi
@@ -326,14 +327,16 @@ workflows_step() { # <full> <private> <default branch> <empty>
       mapfile -t deleted < <(grep . <<<"$del")
     else
       deletions_unknown=true
+      skipped_unknown=true
       fail "   共通のワークフロー: 退役した呼び出しの写しがあるか確かめられなかったので、削除は飛ばす"
     fi
   fi
   if [ "${#files[@]}" -eq 0 ] && [ "${#updated[@]}" -eq 0 ] && [ "${#deleted[@]}" -eq 0 ]; then
     if [ "$empty" = false ]; then
-      [ "$deletions_unknown" = true ] || retired_pr_close "$full"
+      # Not when something was skipped for want of an answer: the PR may still carry what was skipped.
+      [ "$skipped_unknown" = true ] || retired_pr_close "$full"
     fi
-    [ "$deletions_unknown" = true ] || echo "   共通のワークフロー: そろっている"
+    [ "$skipped_unknown" = true ] || echo "   共通のワークフロー: そろっている"
     return
   fi
   local names
@@ -530,7 +533,7 @@ $(for dest in "${updated[@]}"; do echo "- \`$dest\`"; done)
 
 $(for dest in "${deleted[@]}"; do echo "- \`$dest\`"; done)
 
-マージする前に、ルールセットの必須の検査に \`review / verdict\` が残っていないことを確かめてください(残っていると、消したあとその検査が報告されず、PR が待ち続けます)。\`gh workflow disable\` で止めてあるものも、ファイルは消してかまいません。
+マージする前に、ルールセットの必須の検査に \`review / verdict\` が残っていないことを確かめてください(残っていると、この PR 自体がその検査を待ち続けます)。\`gh workflow disable\` で止めてあるものも、ファイルは消してかまいません。
 "
   body="shiroinock/workflows の \`templates/\` に合わせます(\`repo-baseline\` が出した PR です)。
 $added_list$updated_list$deleted_list

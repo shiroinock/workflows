@@ -73,7 +73,7 @@ dotfiles では `repo-new`・`repo-baseline` という名前で入っている�
 - `templates/` のうち、まだ無いもの(Renovate の設定を含む。`dept.yml` は、ルートに `pnpm-lock.yaml` か `package-lock.json` があるリポジトリにだけ)。あるものは書き換えない。ただし、テンプレートの行に付けた zizmor の ignore のコメント(`@main` を追うこと、`pull_request_target` などの起動条件を使うことを、理由を書いて抑えるもの)は、すでにある写しの同じ行にも足す。足すのは同じ共通のジョブを呼ぶ写し(テンプレートの `uses: shiroinock/workflows/…@` の行があるもの。SHA で固定していてもよい)だけで、リポジトリが書き換えた行には触らない。空のリポジトリには最初のコミットとして入れ、中身のあるリポジトリには PR を出す(`.github/workflows` を変えるので、手で見てマージする)。その PR が開いたままなら、見回りのたびに今の既定ブランチの上で今のテンプレートに合わせて作り直す(中身が同じなら触らない。PR のブランチで写しを書き換えても戻る)。PR がテンプレートの置き場所のほかのファイル(`.github/baseline-skip` など)を変えていれば、人の手が入ったものとして触らない。
   - 要らないテンプレートは、リポジトリの `.github/baseline-skip` に `templates/` でのファイル名を1行ずつ書く。入れる PR を閉じた(マージしなかった)ときも、その PR のファイルはもう入れない。
   - API のエラーは「無い」「空」とみなさず、その手順を飛ばす。失敗が1つでもあれば 1 で終わる。
-- 退役したテンプレート(`claude-code-review.yml`・`merge-reservation.yml`)の呼び出しの写しは、消す PR にする(入れる PR と同じ PR)。消すのは、`.github/workflows` にあり、中身が退役した共通のジョブ(`claude-review.yml`・`merge-reservation.yml`)を呼ぶだけのもの(`uses:` がすべてそのジョブで、`steps`・`run`・`runs-on` が無い)に限る。`.github/baseline-skip` に書いたもの、消す PR を閉じたあとのもの、ほかのジョブを持つファイルは消さない。マージする前に、ルールセットの必須の検査から `review / verdict` が外れていることを確かめる(残っていると、消したあとその検査が報告されず、待ち続ける)。
+- 退役したテンプレート(`claude-code-review.yml`・`merge-reservation.yml`)の呼び出しの写しは、消す PR にする(入れる PR と同じ PR)。消すのは、`.github/workflows` にあり、中身が退役した共通のジョブ(`claude-review.yml`・`merge-reservation.yml`)を呼ぶだけのもの(`uses:` がすべてそのジョブで、`steps`・`run`・`runs-on` が無い)に限る。`.github/baseline-skip` に書いたもの、消す PR を閉じたあとのもの、ほかのジョブを持つファイルは消さない。マージする前に、ルールセットの必須の検査から `review / verdict` が外れていることを確かめる(残っていると、この PR 自体がその検査を待ち続ける)。
 - シークレット `CLAUDE_CODE_OAUTH_TOKEN`:無ければ 1Password から入れる(手元で `op` が使えるときだけ。参照は `CLAUDE_TOKEN_OP_REF` で替えられる)。
 - マージの設定、シークレットスキャン、Dependabot のアラート、ルールセット「main を守る」。
 
@@ -94,7 +94,7 @@ PR の上での Claude のレビューとラベル「マージ予約」をやめ
    ```
 
    このリポジトリ自身のファイル以外が出なければよい。ファイルを残すと決めたリポジトリ(`.github/baseline-skip` に書いたもの、ほかのジョブと混ぜてあるもの)は、手で直してから進む。
-3. このリポジトリで、次を消す PR を出す:`.github/workflows/claude-review.yml`、`.github/workflows/merge-reservation.yml`(呼ぶ側のこの2つが無ければ、呼ばれる側も要らない)、`scripts/repo-baseline.sh` の `RETIRED_TEMPLATES`・`retired_callee`・`retired_deletions`・`retired_pr_close` とそれを呼ぶところ、この README の退役の行と、この節。`claude.yml`・`claude-fix-ci.yml`・`claude-fix-deps.yml`・`rule-harvest.yml` が使うシークレット `CLAUDE_CODE_OAUTH_TOKEN` は残す。
+3. このリポジトリで、次を消す PR を出す:`.github/workflows/claude-review.yml`、`.github/workflows/merge-reservation.yml`(呼ぶ側のこの2つが無ければ、呼ばれる側も要らない)、`scripts/repo-baseline.sh` の `RETIRED_TEMPLATES`・`retired_callee`・`retired_deletions`・`retired_pr_close`・`TITLE_DELETE`・`TITLE_BOTH`・`CLOSED_BY_BASELINE`・`deleted`/`deletions_unknown`/`skipped_unknown`・`declined()` の退役のパスの絞り込み(`retired_paths`)・既存 PR の作り直しの `own_set` と、それを呼ぶところ(`RETIRED_TEMPLATES` だけを消すと、`declined()` の `IN()` が空になって壊れるので、全部同時に消す)、この README の退役の行と、この節。`claude.yml`・`claude-fix-ci.yml`・`claude-fix-deps.yml`・`rule-harvest.yml` が使うシークレット `CLAUDE_CODE_OAUTH_TOKEN` は残す。
 4. このリポジトリ自身の `merge-reservation.yml` は `gh workflow disable` で止めてあるが、ファイルを消せば足りる(上の1と同じ確かめをする)。
 
 ## レビューの指摘を静的解析に回すサイクル
