@@ -18,9 +18,9 @@ shiroinock のリポジトリで揃えるツールと版。新しく作るリポ
 - 毎週月曜の朝に、minor と patch を1つの PR にまとめて出す。GitHub Actions は別の PR にまとめる。
 - 脆弱性の修正は予定を待たずにすぐ出し、ラベル「セキュリティ」を付ける。
 - Node と Python の大きな版上げは出さない。全リポジトリで揃えて、手で上げる。
-- Renovate 自身は自動マージしない。PR は Claude のレビューを通り、指摘が無ければ「マージ予約」で自動マージされる。
+- minor(0.x を除く)・patch・pin・digest は、検査が通れば Renovate が自動でマージする(GitHub の自動マージ。ルールセットの必須の検査を待つ)。major と lockFileMaintenance は手でマージする。
 - major の版上げは PR を出さず、Dependency Dashboard の一覧に載せるだけにする。上げたいときに、そこでチェックを入れて PR を出す。
-- レビューの指摘や CI の失敗で止まった PR は、`claude-fix-deps.yml` が枝を直して先へ進める。見送るかの判断が要るものは持ち主に渡す。間接の依存の脆弱性は、lock ファイルの更新(lockFileMaintenance)がこれで流れることで直る。
+- CI の失敗で止まった PR は、`claude-fix-deps.yml` が枝を直して先へ進める。見送るかの判断が要るものは持ち主に渡す。間接の依存の脆弱性は、lock ファイルの更新(lockFileMaintenance)がこれで流れることで直る。
 
 ## CI のコストとキャッシュ
 

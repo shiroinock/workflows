@@ -46,9 +46,24 @@
       "groupName": "minor と patch の更新"
     },
     {
-      "description": "GitHub Actions はまとめて別の PR にする(GITHUB_TOKEN でマージできないので手でマージする)",
+      "description": "GitHub Actions はまとめて別の PR にする",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "patch・pin・digest は、検査が通れば Renovate が自動でマージする(GitHub の自動マージを使うので、ルールセットの必須の検査を待つ)。workflow を変える PR は GITHUB_TOKEN ではマージできないが、Renovate のアプリはできる。major は含めない(手でマージする)",
+      "matchUpdateTypes": ["patch", "pin", "digest"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "minor も同じく自動でマージする。ただし 0.x は minor で壊れることがあるので手でマージする",
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "!/^0/",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
     },
     {
       "description": "major の版上げは PR を出さず、Dependency Dashboard の一覧に載せるだけにする。上げたいときに、そこでチェックを入れると PR が出る。major は合う合わないの判断が要ることが多く、自動で出すと止まった PR が溜まるため",

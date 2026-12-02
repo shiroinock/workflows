@@ -83,7 +83,6 @@
             echo "== renovate-config-validator"
             renovate-config-validator renovate/default.json templates/renovate.json renovate.json
             echo "== node --check"
-            node --check scripts/merge-reservation.mjs
             node --check scripts/harvest-findings.mjs
             echo "== shellcheck: scripts"
             shellcheck -s bash scripts/*.sh

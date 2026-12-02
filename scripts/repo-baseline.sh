@@ -9,7 +9,6 @@
 #     (scripts/zizmor-ignores.awk。テンプレートと同じ共通のジョブを呼ぶ写しだけで、書き換えた行には触らない)。足すものがあれば同じ PR に入れる。
 #     dept.yml は、ルートに dept が読めるロックファイル(pnpm-lock.yaml か package-lock.json)がある
 #     リポジトリにだけ入れる(無いと毎回失敗するため)。
-#     非公開のリポジトリでは、merge-reservation.yml の schedule を外す(Actions の無料枠を食うため)。
 #     空のリポジトリには最初のコミットとして入れ、中身のあるリポジトリには PR を出す。
 #     その PR が開いたままなら、今の既定ブランチの上に作り直し、今のテンプレートに合わせる(中身が
 #     同じなら触らない)。PR がテンプレートの置き場所のほかのファイル(.github/baseline-skip など)を
@@ -50,6 +49,9 @@ CLAUDE_TOKEN_OP_REF="${CLAUDE_TOKEN_OP_REF:-op://AI-Shared/6kqqyn7mxdgvbx64e5gqi
 RULESET_NAME="main を守る"
 BRANCH="chore/common-workflows"
 SKIP_TOPIC="no-baseline"
+# Templates that were retired (the Claude review and the label マージ予約). They are no longer put
+# into a repository; the names are kept only to tell an old baseline PR's files from a person's.
+RETIRED_TEMPLATES=(claude-code-review.yml merge-reservation.yml)
 
 if [ "$#" -gt 0 ]; then
   repos=("$@")
@@ -96,18 +98,7 @@ dest_of() {
 
 # The template as it goes into this repository.
 render() { # <template file> <private>
-  if [ "$2" = true ] && [ "$(basename "$1")" = merge-reservation.yml ]; then
-    # Drop the schedule, its cron line and the comments just above it; a private repository pays
-    # for every run.
-    awk '
-      /^  #/ { held = held $0 "\n"; next }
-      /^  schedule:/ { held = ""; skip = 1; next }
-      skip && /^    - cron:/ { next }
-      { printf "%s", held; held = ""; skip = 0; print }
-      END { printf "%s", held }' "$1"
-  else
-    cat "$1"
-  fi
+  cat "$1"
 }
 
 # 0: the API answered; 1: it answered with the given status (the "not there" case); 2: any other
@@ -281,7 +272,12 @@ workflows_step() { # <full> <private> <default branch> <empty>
       return
     fi
     pr_files=$(sort <<<"$pr_files")
-    all_dests=$(for t in "$TEMPLATES_DIR"/*; do dest_of "$(basename "$t")"; done | sort)
+    # The retired templates count as the templates' places too, so that a PR opened before they were
+    # retired is made again without them instead of being left as "a person's work".
+    all_dests=$({
+      for t in "$TEMPLATES_DIR"/*; do dest_of "$(basename "$t")"; done
+      for t in "${RETIRED_TEMPLATES[@]}"; do dest_of "$t"; done
+    } | sort)
     if [ -n "$(comm -23 <(grep . <<<"$pr_files") <(grep . <<<"$all_dests"))" ]; then
       echo "   共通のワークフロー: 足りない($names)。PR #$pr はテンプレートのほかのファイルも変えているので、触らない"
       return
