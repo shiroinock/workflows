@@ -48,7 +48,7 @@ PR の上での Claude のレビューは止めた(Claude の枠の上限を避�
 
 ### 依存の更新のマージ
 
-共通の Renovate 設定(`renovate/default.json`)が、patch・pin・digest と、0.x でない minor を、検査が通れば自動でマージする(GitHub の自動マージを使い、ルールセットの必須の検査を待つ)。major は PR を出さず Dependency Dashboard に載せ、出した PR は手でマージする。lockFileMaintenance も手でマージする。必須の検査が1つも無いリポジトリでは自動マージがすぐ入るので、CI のチェックを必須にしてから使う。
+共通の Renovate 設定(`renovate/default.json`)が、patch・pin・digest と、0.x でない minor を、検査が通れば自動でマージする(GitHub の自動マージを使い、ルールセットの必須の検査を待つ)。major は PR を出さず Dependency Dashboard に載せ、出した PR は手でマージする。lockFileMaintenance も手でマージする。必須の検査が無い、または pinact だけのリポジトリでは自動マージがすぐ入ってしまうので、`renovate/default.json` の末尾のルール(`matchRepositories`)で自動マージを切ってある。そのリポジトリでテストの CI を必須の検査にしたら、そのリポジトリをこのリストから外して自動マージを戻す。
 
 ## 入れ方
 

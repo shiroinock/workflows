@@ -103,6 +103,32 @@
       "automerge": true,
       "automergeType": "pr",
       "platformAutomerge": true
+    },
+    {
+      "description": "必須の検査が無い、または pinact だけのリポジトリでは自動マージを切る(GitHub の自動マージは必須の検査が無いとすぐマージしてしまう)。テストの CI を必須の検査にしたら、このリストから外す。順序の最後に置くのは、上の自動マージのルール(共通の workflow を含む)に勝たせるため",
+      "matchRepositories": [
+        "shiroinock/agent-plugins",
+        "shiroinock/bashauma-corpus",
+        "shiroinock/ccpluck",
+        "shiroinock/ccpluck-sandbox",
+        "shiroinock/check-invisible",
+        "shiroinock/code-typing-trainer",
+        "shiroinock/codex-macro",
+        "shiroinock/dotfiles",
+        "shiroinock/engawa",
+        "shiroinock/hunk-review",
+        "shiroinock/kando-haptics",
+        "shiroinock/knapsack-diet",
+        "shiroinock/lievre-fonts",
+        "shiroinock/nou",
+        "shiroinock/Sling",
+        "shiroinock/stance",
+        "shiroinock/subscope",
+        "shiroinock/topaz",
+        "shiroinock/zenn"
+      ],
+      "automerge": false,
+      "platformAutomerge": false
     }
   ]
 }
