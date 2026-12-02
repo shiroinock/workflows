@@ -405,8 +405,12 @@ jobs:
           fi
           if [ "$pushed" = true ]; then
             # push で CI が走り直すので、先に付いた GitHub の自動マージは外す(権限が足りなければ警告だけで続ける)
-            gh pr merge "$PR" --disable-auto || echo "::warning::自動マージを外せなかった"
-            gh pr comment "$PR" --body "$(printf '%s\nCI の失敗に合わせて、Claude が枝を直して push しました（%s）。CI が走り直します。\n\n%s' "$marker" "$RUN_URL" "$summary")"
+            note=""
+            if ! gh pr merge "$PR" --disable-auto; then
+              echo "::warning::自動マージを外せなかった"
+              note="$(printf '\n\n**注意**:先に付いた GitHub の自動マージを外せませんでした（権限不足の可能性）。CI が通るとそのままマージされるので、マージしたくなければ手で自動マージを無効にしてください。')"
+            fi
+            gh pr comment "$PR" --body "$(printf '%s\nCI の失敗に合わせて、Claude が枝を直して push しました（%s）。CI が走り直します。\n\n%s%s' "$marker" "$RUN_URL" "$summary" "$note")"
             exit 0
           fi
           if [ "$(gh pr view "$PR" --json headRefOid --jq .headRefOid)" != "$SHA" ]; then
