@@ -57,6 +57,9 @@ SKIP_TOPIC="no-baseline"
 # into a repository; the names tell an old baseline PR's files from a person's, and a copy of one in
 # a repository is deleted by a PR (retired_deletions) once nothing but the retired shared job is in it.
 RETIRED_TEMPLATES=(claude-code-review.yml merge-reservation.yml)
+# The comment this script leaves when it closes its own deletion PR (nothing left to delete): such a
+# PR is not the repository declining, so declined() does not count its files.
+CLOSED_BY_BASELINE="消す退役した呼び出しがもう無い"
 # Titles of the PRs that delete retired callers: a PR with one of these is this script's own.
 TITLE_DELETE="退役した共通のワークフローの呼び出しを消す"
 TITLE_BOTH="共通のワークフローを入れる・退役した呼び出しを消す"
@@ -170,8 +173,8 @@ declined() { # <repo> <ref>
   # retired) is no reason to keep it now.
   local retired_paths t
   retired_paths=$(for t in "${RETIRED_TEMPLATES[@]}"; do printf '"%s",' "$(dest_of "$t")"; done)
-  prs=$(gh pr list -R "$1" --head "$BRANCH" --state closed --limit 100 --json mergedAt,files \
-    --jq ".[] | select(.mergedAt == null) | .files[] | select(.changeType == \"DELETED\" or (.path | IN(${retired_paths%,}) | not)) | .path" 2>/dev/null) || return 2
+  prs=$(gh pr list -R "$1" --head "$BRANCH" --state closed --limit 100 --json mergedAt,files,comments \
+    --jq ".[] | select(.mergedAt == null) | select(([.comments[].body] | any(contains(\"$CLOSED_BY_BASELINE\"))) | not) | .files[] | select(.changeType == \"DELETED\" or (.path | IN(${retired_paths%,}) | not)) | .path" 2>/dev/null) || return 2
   printf '%s\n' "$prs" | grep .
   return 0
 }
@@ -219,8 +222,11 @@ retired_pr_close() { # <full>
   fi
   [ -n "$pr_files" ] || return
   if grep -q '^removed ' <<<"$pr_files"; then
-    title=$(gh pr view "$pr" -R "$full" --json title --jq .title 2>/dev/null) || return
-    [ "$title" = "$TITLE_DELETE" ] || return
+    if ! title=$(gh pr view "$pr" -R "$full" --json title --jq .title 2>/dev/null); then
+      fail "   共通のワークフロー: PR #$pr のタイトルを読めなかった(消すものが無くなった PR を閉じる手順)"
+      return
+    fi
+    [ "$title" = "$TITLE_DELETE" ] || [ "$title" = "$TITLE_BOTH" ] || return
     while read -r keep f; do
       [ "$keep" = removed ] || return
       for r in "${RETIRED_TEMPLATES[@]}"; do
@@ -229,7 +235,7 @@ retired_pr_close() { # <full>
       return
     done <<<"$pr_files"
     if gh pr close "$pr" -R "$full" --delete-branch \
-      --comment "消す退役した呼び出しがもう無い(変えた・消さないと決めた・すでに消えた)ので閉じます(repo-baseline)。" > /dev/null 2>&1; then
+      --comment "${CLOSED_BY_BASELINE}(変えた・消さないと決めた・すでに消えた)ので閉じます(repo-baseline)。" > /dev/null 2>&1; then
       echo "   共通のワークフロー: 消すものが無くなった退役した呼び出しの PR #$pr を閉じた"
     else
       fail "   共通のワークフロー: 消すものが無くなった退役した呼び出しの PR #$pr を閉じられなかった"
@@ -395,7 +401,10 @@ workflows_step() { # <full> <private> <default branch> <empty>
     own_set=$(printf '%s\n' "${deleted[@]}")
     if [ -n "$removed" ]; then
       local pr_title
-      pr_title=$(gh pr view "$pr" -R "$full" --json title --jq .title 2>/dev/null) || pr_title=""
+      if ! pr_title=$(gh pr view "$pr" -R "$full" --json title --jq .title 2>/dev/null); then
+        fail "   共通のワークフロー: PR #$pr のタイトルを読めなかったので飛ばす"
+        return
+      fi
       if [ "$pr_title" = "$TITLE_DELETE" ] || [ "$pr_title" = "$TITLE_BOTH" ]; then
         own_set=$(for t in "${RETIRED_TEMPLATES[@]}"; do dest_of "$t"; done)
       fi
