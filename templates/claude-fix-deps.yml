@@ -1,4 +1,4 @@
-# When a dependency-update PR (Renovate's) is held by Claude's review findings or a failed CI,
+# When a dependency-update PR (Renovate's) is held by a failed CI,
 # Claude Code fixes the branch without running anything from it (source, config, versions and the
 # lockfile, rewritten without running package code) and pushes. When the update needs the
 # owner's decision, or it cannot fix it, it mentions the owner on the PR and labels it 人の手が要る.

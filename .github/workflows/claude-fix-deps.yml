@@ -321,7 +321,7 @@ jobs:
 
             ## 手順
             1. リポジトリの `AGENTS.md`・`CLAUDE.md`・`CONTRIBUTING.md` を読み、決まりを知る(無いものは飛ばす)。
-            2. `gh pr view ${{ needs.triage.outputs.pr }} --comments` と `gh api repos/${{ github.repository }}/pulls/${{ needs.triage.outputs.pr }}/comments` で、レビューのまとめと行コメントを読む。落ちた検査は上の一覧のとおりです。Claude のレビュー以外で、GitHub Actions のもの(URL が `/actions/runs/<id>/` を含む)は `gh run view <id> --log-failed` で読む。`gh pr diff ${{ needs.triage.outputs.pr }}` で、どの依存をどこからどこへ上げたかを読む。
+            2. `gh pr view ${{ needs.triage.outputs.pr }} --comments` と `gh api repos/${{ github.repository }}/pulls/${{ needs.triage.outputs.pr }}/comments` で、コメントを読む。落ちた検査は上の一覧のとおりです。GitHub Actions のもの(URL が `/actions/runs/<id>/` を含む)は `gh run view <id> --log-failed` で読む。`gh pr diff ${{ needs.triage.outputs.pr }}` で、どの依存をどこからどこへ上げたかを読む。
             3. 止めている理由ごとに、本物かをコードと lock ファイルに戻って確かめ、直す。たとえば次のもの。
                - 更新に合わせて、ソースや設定(`vite.config.ts` など)を直す。
                - 一緒に上げるべき依存を、合う版に上げる(peer の範囲は `npm view <pkg>@<version> peerDependencies` で確かめる)。
@@ -404,7 +404,7 @@ jobs:
             pushed=true
           fi
           if [ "$pushed" = true ]; then
-            gh pr comment "$PR" --body "$(printf '%s\nCI の失敗に合わせて、Claude が枝を直して push しました（%s）。CI とレビューが走り直します。\n\n%s' "$marker" "$RUN_URL" "$summary")"
+            gh pr comment "$PR" --body "$(printf '%s\nCI の失敗に合わせて、Claude が枝を直して push しました（%s）。CI が走り直します。\n\n%s' "$marker" "$RUN_URL" "$summary")"
             exit 0
           fi
           if [ "$(gh pr view "$PR" --json headRefOid --jq .headRefOid)" != "$SHA" ]; then

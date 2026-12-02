@@ -157,6 +157,30 @@ declined() { # <repo> <ref>
   return 0
 }
 
+# Nothing is missing, but an open baseline PR may still carry only the retired templates (opened
+# before they were retired): merging it would bring the retired callers in, so close it. A PR that
+# holds anything else is left alone.
+retired_pr_close() { # <full>
+  local full=$1 pr pr_files f r keep
+  pr=$(gh pr list -R "$full" --head "$BRANCH" --state open --json number --jq '.[0].number // empty' 2>/dev/null) || return
+  [ -n "$pr" ] || return
+  pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[].filename' 2>/dev/null) || return
+  [ -n "$pr_files" ] || return
+  while IFS= read -r f; do
+    keep=1
+    for r in "${RETIRED_TEMPLATES[@]}"; do
+      [ "$f" = "$(dest_of "$r")" ] && keep=0
+    done
+    [ "$keep" = 1 ] && return
+  done <<<"$pr_files"
+  if gh pr close "$pr" -R "$full" --delete-branch \
+    --comment "退役した共通のワークフロー(Claude のレビューとマージ予約)だけを入れる PR なので閉じます(repo-baseline)。" > /dev/null 2>&1; then
+    echo "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じた"
+  else
+    fail "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じられなかった"
+  fi
+}
+
 workflows_step() { # <full> <private> <default branch> <empty>
   local full=$1 private=$2 default=$3 empty=$4 t dest r skip=""
   local files=() updated=()
@@ -211,6 +235,9 @@ workflows_step() { # <full> <private> <default branch> <empty>
     files+=("$t")
   done
   if [ "${#files[@]}" -eq 0 ] && [ "${#updated[@]}" -eq 0 ]; then
+    if [ "$empty" = false ]; then
+      retired_pr_close "$full"
+    fi
     echo "   共通のワークフロー: そろっている"
     return
   fi
