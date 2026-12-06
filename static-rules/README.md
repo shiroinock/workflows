@@ -1,6 +1,6 @@
 # 共通の静的ルール
 
-レビューで繰り返し出た指摘のうち、静的解析で安く早く見つけられるものをルールにして置く場所。ルールは [ast-grep](https://ast-grep.github.io/) で書き、`.github/workflows/rule-harvest.yml` が週に1度、見送った指摘(issue「あとで直す」)を集めた一覧を作る(issue「あとで直すの指摘の集計」。そこからルールの候補を選ぶ手順は、あとで戻す)。
+レビューで繰り返し出た指摘のうち、静的解析で安く早く見つけられるものをルールにして置く場所。ルールは [ast-grep](https://ast-grep.github.io/) で書き、`.github/workflows/rule-harvest.yml` が週に1度、見送った指摘(issue「あとで直す」)を集めた一覧(issue「あとで直すの指摘の集計」)を作り、Claude(Sonnet)がそこからルールの候補を選ぶ(issue「ルール候補」)。
 
 ## ルールの置き場所を決める順番
 

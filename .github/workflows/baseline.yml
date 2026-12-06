@@ -15,7 +15,7 @@ name: 共通の設定を入れる
 
 on:
   schedule:
-    - cron: '30 0 * * 1' # Monday 9:30 JST, after あとで直すの指摘を集計する
+    - cron: '30 0 * * 1' # Monday 9:30 JST, after ルール候補を集める
   workflow_dispatch:
     inputs:
       repos:

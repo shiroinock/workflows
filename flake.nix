@@ -23,6 +23,7 @@
           pkgs.pinact
           pkgs.renovate
           pkgs.nodejs_24
+          pkgs.jq
           pkgs.ast-grep
           pkgs.gawk
           pkgs.gnused
