@@ -163,7 +163,10 @@ declined() { # <repo> <ref>
   text=$(gh api "repos/$1/contents/.github/baseline-skip?ref=$2" -H "Accept: application/vnd.github.raw" 2>&1)
   r=$?
   if [ "$r" = 0 ]; then
-    sed 's/#.*//; s/[[:space:]]//g' <<<"$text" | grep . | while IFS= read -r name; do dest_of "$name"; done
+    # claude.yml, claude-fix-ci.yml and claude-fix-deps.yml were templates until they were retired: a
+    # baseline-skip line for them meant "do not put it in", not "do not delete it", so it is not read.
+    sed 's/#.*//; s/[[:space:]]//g' <<<"$text" | grep . | grep -vxE 'claude\.yml|claude-fix-ci\.yml|claude-fix-deps\.yml' |
+      while IFS= read -r name; do dest_of "$name"; done
   elif [[ "$text" != *"HTTP 404"* ]]; then
     return 2
   fi
@@ -539,7 +542,7 @@ $added_list$updated_list$deleted_list
 - \`.github/workflows\` を変える PR なので、手で見てマージします。
 - 開いている間は、見回りがこの PR を今の既定ブランチと今のテンプレートに合わせて作り直します(中身が同じなら触りません)。このブランチでテンプレートの写しを書き換えても、作り直すと戻ります。
 - 入れたくないものは、このブランチで消し、そのファイル名(\`templates/\` での名前、例 \`pinact.yml\`)を \`.github/baseline-skip\` に1行ずつ書いてからマージします。書かないと、次の見回りでまた入れる PR が出ます。
-- 消すだけの PR で、消さずに残したいファイルは、そのファイル名(\`claude.yml\`・\`claude-fix-ci.yml\`・\`claude-fix-deps.yml\`・\`claude-code-review.yml\`・\`merge-reservation.yml\`)を \`.github/baseline-skip\` に書くか、この PR を閉じます(閉じると、消された退役した呼び出しはもう消す PR に入りません)。
+- 消すだけの PR で、消さずに残したいファイルは、そのファイル名(\`claude-code-review.yml\`・\`merge-reservation.yml\`)を \`.github/baseline-skip\` に書くか、この PR を閉じます(閉じると、消された退役した呼び出しはもう消す PR に入りません)。
 - この PR を閉じる(マージしない)と、ここにあるファイルはもう入れません。あとから共通に足されたテンプレートは、また PR で出ます。
 - このリポジトリに共通の設定を一切入れたくないときは、トピック \`$SKIP_TOPIC\` を付けます。$dept_note"
   if [ -n "$pr" ]; then
