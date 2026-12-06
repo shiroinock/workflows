@@ -20,7 +20,7 @@ shiroinock のリポジトリで揃えるツールと版。新しく作るリポ
 - Node と Python の大きな版上げは出さない。全リポジトリで揃えて、手で上げる。
 - minor(0.x を除く)・patch・pin・digest は、検査が通れば Renovate 自身がマージする(`platformAutomerge: false`)。ただし既定は切ってあり、`renovate/default.json` の末尾のルールに並べた、ルールセットの必須の検査にテストの CI(pinact 以外)があるリポジトリだけで入る。必須のテストの CI を足したら、そのリポジトリをその一覧に足す。major と lockFileMaintenance は手でマージする。
 - major の版上げは PR を出さず、Dependency Dashboard の一覧に載せるだけにする。上げたいときに、そこでチェックを入れて PR を出す。
-- CI の失敗で止まった PR は、`claude-fix-deps.yml` が枝を直して先へ進める。見送るかの判断が要るものは持ち主に渡す。間接の依存の脆弱性は、lock ファイルの更新(lockFileMaintenance)がこれで流れることで直る。
+- CI の失敗で止まった依存の更新の PR は、手で直す(PR の上で Claude が直す仕組みはやめた)。間接の依存の脆弱性は、lock ファイルの更新(lockFileMaintenance)を手でマージすることで直る。
 
 ## CI のコストとキャッシュ
 
