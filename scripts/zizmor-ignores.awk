@@ -2,7 +2,7 @@
 #   awk -f zizmor-ignores.awk <template> <copy in the repository>
 # Prints the copy, with the comments added; exits 0 when it added any, 1 when the copy is unchanged.
 # Only a copy of the template is touched: one that calls the same shared workflow (the template's
-# "uses: shiroinock/workflows/...@" line, at any ref). A claude.yml of another origin keeps its
+# "uses: shiroinock/workflows/...@" line, at any ref). A pinact.yml of another origin keeps its
 # findings, since the reasons in the comments would not hold for it. In a copy, a line that equals a
 # template's line without its ignore comment gets the comment; any other line, such as one the
 # repository changed, is left as it is. Running it again changes nothing.

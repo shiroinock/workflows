@@ -15,11 +15,11 @@
 #     変えていれば、人の手が入ったものとして触らない。
 #     リポジトリの .github/baseline-skip に書いたテンプレート(1行に1つ、templates/ のファイル名)と、
 #     閉じた(マージしなかった)PR に入っていたファイルは、もう入れない。
-#   - 退役したテンプレート(claude-code-review.yml・merge-reservation.yml)の呼び出しの写し:.github/workflows に
-#     あり、中身が、退役した共通のジョブ(claude-review.yml・merge-reservation.yml)を呼ぶだけのものは、
+#   - 退役したテンプレート(claude.yml・claude-fix-ci.yml・claude-fix-deps.yml・claude-code-review.yml・
+#     merge-reservation.yml)の呼び出しの写し:.github/workflows に
+#     あり、中身が、退役した共通のジョブ(同じ名前の claude*.yml・claude-review.yml・merge-reservation.yml)を呼ぶだけのものは、
 #     消す PR にする(同じ PR に入れる。ファイルを足すのと同じ手順で、開いたままなら作り直す)。
 #     ほかのジョブや steps を持つファイル、.github/baseline-skip に書いたもの、消す PR を閉じたあとのものは消さない。
-#   - シークレット CLAUDE_CODE_OAUTH_TOKEN:無ければ 1Password から入れる(op が使えるときだけ)。
 #   - マージ方法はマージコミットのみ(スカッシュとリベースは無効)
 #   - 自動マージを許可、マージ後にブランチを自動削除、「Update branch」ボタンを出す
 #   - シークレットスキャンと push protection(使えないプランでは飛ばす)
@@ -32,11 +32,9 @@
 #   OWNER                 対象のアカウント(既定 shiroinock)
 #   TEMPLATES_DIR         テンプレートの場所(nix のパッケージが、同じ版の templates/ を渡す)
 #   ZIZMOR_IGNORES_AWK    scripts/zizmor-ignores.awk の場所(これも nix のパッケージが渡す)
-#   CLAUDE_TOKEN_OP_REF   CLAUDE_CODE_OAUTH_TOKEN の 1Password の参照
 #   BASELINE_HIDE_PRIVATE 1 なら、非公開のリポジトリの名前とエラーの中身を出さない(公開のログ向け)
 #   GH_TOKEN              gh のトークン(手元では gh auth のものが使われる)。ワークフローを書くので
-#                         workflow のスコープ(fine-grained なら Workflows の書き込み、シークレットを
-#                         確かめるのに Secrets の読み取り)が要る
+#                         workflow のスコープ(fine-grained なら Workflows の書き込み)が要る
 #
 # API のエラーは「無い」「空」とはみなさない。404(と空のリポジトリの 409)だけを「無い」「空」とし、
 # ほかのエラーではその手順を飛ばす。失敗が1つでもあれば、最後に 1 で終わる。
@@ -49,14 +47,13 @@ TEMPLATES_DIR="${TEMPLATES_DIR:?TEMPLATES_DIR が無い(nix run github:shiroinoc
 ZIZMOR_IGNORES_AWK="${ZIZMOR_IGNORES_AWK:?ZIZMOR_IGNORES_AWK が無い(nix run github:shiroinock/workflows#repo-baseline で動かす)}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-CLAUDE_TOKEN_OP_REF="${CLAUDE_TOKEN_OP_REF:-op://AI-Shared/6kqqyn7mxdgvbx64e5gqisp74a/credential}"
 RULESET_NAME="main を守る"
 BRANCH="chore/common-workflows"
 SKIP_TOPIC="no-baseline"
-# Templates that were retired (the Claude review and the label マージ予約). They are no longer put
+# Templates that were retired (Claude on the PR: @claude, the CI and dependency fixes, the review, and the label マージ予約). They are no longer put
 # into a repository; the names tell an old baseline PR's files from a person's, and a copy of one in
 # a repository is deleted by a PR (retired_deletions) once nothing but the retired shared job is in it.
-RETIRED_TEMPLATES=(claude-code-review.yml merge-reservation.yml)
+RETIRED_TEMPLATES=(claude.yml claude-fix-ci.yml claude-fix-deps.yml claude-code-review.yml merge-reservation.yml)
 # The comment this script leaves when it closes its own deletion PR (nothing left to delete): such a
 # PR is not the repository declining, so declined() does not count its files.
 CLOSED_BY_BASELINE="消す退役した呼び出しがもう無い"
@@ -66,6 +63,7 @@ TITLE_BOTH="共通のワークフローを入れる・退役した呼び出し�
 # The retired shared job (in shiroinock/workflows/.github/workflows) that a retired template called.
 retired_callee() {
   case "$1" in
+    claude.yml | claude-fix-ci.yml | claude-fix-deps.yml) echo "$1" ;;
     claude-code-review.yml) echo claude-review.yml ;;
     merge-reservation.yml) echo merge-reservation.yml ;;
   esac
@@ -165,7 +163,10 @@ declined() { # <repo> <ref>
   text=$(gh api "repos/$1/contents/.github/baseline-skip?ref=$2" -H "Accept: application/vnd.github.raw" 2>&1)
   r=$?
   if [ "$r" = 0 ]; then
-    sed 's/#.*//; s/[[:space:]]//g' <<<"$text" | grep . | while IFS= read -r name; do dest_of "$name"; done
+    # claude.yml, claude-fix-ci.yml and claude-fix-deps.yml were templates until they were retired: a
+    # baseline-skip line for them meant "do not put it in", not "do not delete it", so it is not read.
+    sed 's/#.*//; s/[[:space:]]//g' <<<"$text" | grep . | grep -vxE 'claude\.yml|claude-fix-ci\.yml|claude-fix-deps\.yml' |
+      while IFS= read -r name; do dest_of "$name"; done
   elif [[ "$text" != *"HTTP 404"* ]]; then
     return 2
   fi
@@ -258,7 +259,7 @@ retired_pr_close() { # <full>
     [ "$keep" = 1 ] && return
   done <<<"$pr_files"
   if gh pr close "$pr" -R "$full" --delete-branch \
-    --comment "退役した共通のワークフロー(Claude のレビューとマージ予約)だけを入れる PR なので閉じます(repo-baseline)。" > /dev/null 2>&1; then
+    --comment "退役した共通のワークフロー(PR の上の Claude とマージ予約)だけを入れる PR なので閉じます(repo-baseline)。" > /dev/null 2>&1; then
     echo "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じた"
   else
     fail "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じられなかった"
@@ -529,7 +530,7 @@ $(for t in "${files[@]}"; do echo "- \`$(dest_of "$(basename "$t")")\`"; done)
 $(for dest in "${updated[@]}"; do echo "- \`$dest\`"; done)
 "
   [ "${#deleted[@]}" -gt 0 ] && deleted_list="
-消すもの(退役した共通のジョブ ― Claude のレビューとラベル「マージ予約」 ― を呼ぶだけの写しで、いまは何もしません):
+消すもの(退役した共通のジョブ ― PR の上の Claude(@claude・CI と依存の更新の自動修正・レビュー)とラベル「マージ予約」 ― を呼ぶだけの写しで、いまは何もしません):
 
 $(for dest in "${deleted[@]}"; do echo "- \`$dest\`"; done)
 
@@ -540,8 +541,8 @@ $added_list$updated_list$deleted_list
 - すでにあるファイルは、上の zizmor のコメントと、消すもののほかは書き換えていません。
 - \`.github/workflows\` を変える PR なので、手で見てマージします。
 - 開いている間は、見回りがこの PR を今の既定ブランチと今のテンプレートに合わせて作り直します(中身が同じなら触りません)。このブランチでテンプレートの写しを書き換えても、作り直すと戻ります。
-- 入れたくないものは、このブランチで消し、そのファイル名(\`templates/\` での名前、例 \`claude-fix-ci.yml\`)を \`.github/baseline-skip\` に1行ずつ書いてからマージします。書かないと、次の見回りでまた入れる PR が出ます。
-- 消すだけの PR で、消さずに残したいファイルは、そのファイル名(\`claude-code-review.yml\`・\`merge-reservation.yml\`)を \`.github/baseline-skip\` に書くか、この PR を閉じます(閉じると、消された退役した呼び出しはもう消す PR に入りません)。
+- 入れたくないものは、このブランチで消し、そのファイル名(\`templates/\` での名前、例 \`pinact.yml\`)を \`.github/baseline-skip\` に1行ずつ書いてからマージします。書かないと、次の見回りでまた入れる PR が出ます。
+- 消すだけの PR で、消さずに残したいファイルは、そのファイル名(\`claude-code-review.yml\`・\`merge-reservation.yml\`)を \`.github/baseline-skip\` に書くか、この PR を閉じます(\`claude.yml\`・\`claude-fix-ci.yml\`・\`claude-fix-deps.yml\` は \`baseline-skip\` を読まないので、残すならこの PR を閉じます。閉じると、消された退役した呼び出しはもう消す PR に入りません)。
 - この PR を閉じる(マージしない)と、ここにあるファイルはもう入れません。あとから共通に足されたテンプレートは、また PR で出ます。
 - このリポジトリに共通の設定を一切入れたくないときは、トピック \`$SKIP_TOPIC\` を付けます。$dept_note"
   if [ -n "$pr" ]; then
@@ -556,32 +557,6 @@ $added_list$updated_list$deleted_list
   else
     fail "   共通のワークフロー: PR を出せなかった"
   fi
-}
-
-secret_step() { # <full>
-  local full=$1 value names
-  if ! names=$(gh secret list -R "$full" --json name --jq '.[].name' 2>/dev/null); then
-    fail "   シークレット: あるか確かめられなかった(トークンに Secrets の読み取りがあるか)"
-    return
-  fi
-  if grep -qx CLAUDE_CODE_OAUTH_TOKEN <<<"$names"; then
-    echo "   シークレット: CLAUDE_CODE_OAUTH_TOKEN はある"
-    return
-  fi
-  if ! command -v op > /dev/null; then
-    echo "   シークレット: CLAUDE_CODE_OAUTH_TOKEN が無い(op が無いので入れていない)"
-    return
-  fi
-  if ! value=$(op read "$CLAUDE_TOKEN_OP_REF" 2>/dev/null) || [ -z "$value" ]; then
-    echo "   シークレット: CLAUDE_CODE_OAUTH_TOKEN が無い(1Password から読めなかった: CLAUDE_TOKEN_OP_REF を確かめる)"
-    return
-  fi
-  if printf '%s' "$value" | gh secret set CLAUDE_CODE_OAUTH_TOKEN -R "$full" > /dev/null 2>&1; then
-    echo "   シークレット: CLAUDE_CODE_OAUTH_TOKEN を入れた"
-  else
-    fail "   シークレット: CLAUDE_CODE_OAUTH_TOKEN を入れられなかった"
-  fi
-  value=""
 }
 
 hide=false
@@ -615,7 +590,6 @@ for repo in "${repos[@]}"; do
   esac
 
   workflows_step "$full" "$private" "$default" "$empty"
-  secret_step "$full"
 
   if gh api -X PATCH "repos/$full" --silent \
       -F allow_merge_commit=true -F allow_squash_merge=false -F allow_rebase_merge=false \
