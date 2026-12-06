@@ -85,8 +85,8 @@ export function parseNits(body) {
 
 // The commit, path and line a permalink names: https://github.com/o/r/blob/<sha>/<path>#L<n>.
 export function parsePermalink(url) {
-  const m = url.match(/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/([0-9a-f]{7,40})\/([^#?]+)(?:#L(\d+))?/);
-  return m ? { sha: m[1], path: decodeURIComponent(m[2]), line: m[3] ? Number(m[3]) : null } : null;
+  const m = url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/([0-9a-f]{7,40})\/([^#?]+)(?:#L(\d+))?/);
+  return m ? { repo: m[1], sha: m[2], path: decodeURIComponent(m[3]), line: m[4] ? Number(m[4]) : null } : null;
 }
 
 // The lines around `line` (1-based) of `text`, numbered; null when there is no such line.
@@ -143,7 +143,13 @@ async function main() {
   } catch {
     repos = await all(`users/${OWNER}/repos?type=owner&per_page=100`);
   }
-  repos = repos.filter((r) => r.owner.login === OWNER && !r.archived && !r.fork);
+  repos = repos.filter((r) => r.owner.login === OWNER);
+  // Every private repository of the owner, read or not: the sort job blanks these names wherever
+  // Claude (or a setting file it read) wrote one. And the public ones, so that a public repository
+  // without findings is not counted as a private one.
+  const privateNames = repos.filter((r) => r.private).map((r) => r.full_name);
+  repos = repos.filter((r) => !r.archived && !r.fork);
+  const publicNames = repos.filter((r) => !r.private).map((r) => r.full_name);
 
   async function fileText(repo, path, ref) {
     const { data } = await api(`repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}${ref ? `?ref=${ref}` : ''}`, { allow404: true });
@@ -152,7 +158,7 @@ async function main() {
   }
 
   const info = new Map();
-  const result = { since, sinceDays, repos: [], items: [], failed: 0, openCandidates: [] };
+  const result = { since, sinceDays, repos: [], items: [], failed: 0, privateNames, publicNames, openCandidates: [], declinedCandidates: [] };
   for (const r of repos) {
     if (!r.has_issues) continue;
     const repo = r.full_name;
@@ -196,6 +202,8 @@ async function main() {
     const at = parsePermalink(it.url);
     if (!at) continue;
     try {
+      // The link's own repository; one that is not the item's is not read.
+      if (at.repo.toLowerCase() !== it.repo.toLowerCase()) continue;
       const text = await fileText(it.repo, at.path, at.sha);
       const ctx = text === null ? null : around(text, at.line);
       if (ctx) it.context = ctx;
@@ -223,12 +231,23 @@ async function main() {
     }
   }
 
-  // The candidates already open here, so the same pattern lands on the same issue.
+  // The candidates already open here, so the same pattern lands on the same issue, and the ones
+  // closed as not planned, which must not come back. A failure leaves the lists empty: the list of
+  // findings does not depend on them.
   if (GH_REPO) {
-    const open = await all(`repos/${GH_REPO}/issues?labels=ルール候補&state=open&per_page=100`);
-    for (const issue of open) {
-      const key = issue.body?.match(CANDIDATE_MARKER)?.[1];
-      if (key) result.openCandidates.push({ key, number: issue.number, title: issue.title });
+    try {
+      const open = await all(`repos/${GH_REPO}/issues?labels=ルール候補&state=open&per_page=100`);
+      const closed = await all(`repos/${GH_REPO}/issues?labels=ルール候補&state=closed&per_page=100`);
+      for (const issue of [...open, ...closed]) {
+        if (issue.pull_request) continue;
+        const key = issue.body?.match(CANDIDATE_MARKER)?.[1];
+        if (!key) continue;
+        const entry = { key, number: issue.number, title: issue.title };
+        if (issue.state === 'open') result.openCandidates.push(entry);
+        else if (issue.state_reason === 'not_planned') result.declinedCandidates.push(entry);
+      }
+    } catch {
+      console.error('issue「ルール候補」を読めなかった(候補の重なりは見ずに続ける)');
     }
   }
 

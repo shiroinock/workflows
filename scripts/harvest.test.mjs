@@ -1,5 +1,9 @@
 // node --test scripts/
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { around, parseNits, parsePermalink } from './harvest-findings.mjs';
 import { group, keyOf, summarize } from './harvest-summary.mjs';
@@ -82,8 +86,8 @@ test('summarize writes a number as a full-width ＃ (no link to an issue here) a
 });
 
 test('parsePermalink reads the commit, path and line a link names', () => {
-  assert.deepEqual(parsePermalink('https://github.com/o/r/blob/9e6e34a/a%20b/c.ts#L17'), { sha: '9e6e34a', path: 'a b/c.ts', line: 17 });
-  assert.deepEqual(parsePermalink('https://github.com/o/r/blob/9e6e34a/README.md'), { sha: '9e6e34a', path: 'README.md', line: null });
+  assert.deepEqual(parsePermalink('https://github.com/o/r/blob/9e6e34a/a%20b/c.ts#L17'), { repo: 'o/r', sha: '9e6e34a', path: 'a b/c.ts', line: 17 });
+  assert.deepEqual(parsePermalink('https://github.com/o/r/blob/9e6e34a/README.md'), { repo: 'o/r', sha: '9e6e34a', path: 'README.md', line: null });
   assert.equal(parsePermalink('https://github.com/o/r/issues/3'), null);
 });
 
@@ -93,4 +97,71 @@ test('around numbers the lines near the one named, and gives null outside the fi
   assert.equal(out, '8: l8\n9: l9\n10: l10\n11: l11\n12: l12');
   assert.equal(around(text, 99), null);
   assert.equal(around(text, null), null);
+});
+
+// scripts/clean-result.jq: what leaves the sort job may hold nothing of a private repository.
+function clean(findings, result) {
+  const dir = mkdtempSync(join(tmpdir(), 'clean-'));
+  writeFileSync(join(dir, 'f.json'), JSON.stringify(findings));
+  const r = spawnSync('jq', ['-c', '--slurpfile', 'f', join(dir, 'f.json'), '-f', new URL('./clean-result.jq', import.meta.url).pathname], {
+    input: JSON.stringify(result),
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+const FINDINGS = {
+  publicNames: ['o/pub', 'o/other-public'],
+  privateNames: ['o/Secret', 'o/quiet-one'],
+  items: [
+    { repo: 'o/pub', private: false, url: 'https://github.com/o/pub/blob/abc1234/a.ts#L1' },
+    { repo: 'o/hidden2', private: true, url: 'https://github.com/o/hidden2/blob/abc1234/b.ts#L2' },
+  ],
+};
+const cand = (over) => ({
+  key: 'k', title: 't', reason: 'r', rule: 'x', tool: 'biome', repos: ['o/pub'],
+  evidence: [{ url: 'https://github.com/o/pub/blob/abc1234/a.ts#L1', summary: 's1' }],
+  ...over,
+});
+
+test('clean-result blanks private names (any case, found or not read), and keeps only the candidates', () => {
+  const out = clean(FINDINGS, {
+    summary: 'o/Secret is noisy',
+    candidates: [cand({ title: 'fix in o/secret, Quiet-One and o/hidden2 and hidden2', reason: 'seen in secret' })],
+  });
+  const text = JSON.stringify(out);
+  for (const n of ['secret', 'quiet-one', 'hidden2']) assert.ok(!text.toLowerCase().includes(n), n);
+  assert.ok(!('summary' in out));
+  assert.equal(out.candidates[0].title, 'fix in ＊, ＊ and ＊ and ＊');
+});
+
+test('clean-result drops private evidence, counts private and unknown repos, keeps a public one without findings', () => {
+  const out = clean(FINDINGS, {
+    candidates: [
+      cand({
+        repos: ['o/pub', 'o/other-public', 'o/Secret', 'o/unknown'],
+        evidence: [
+          { url: 'https://github.com/o/pub/blob/abc1234/a.ts#L1', summary: 's1' },
+          { url: 'https://github.com/o/hidden2/blob/abc1234/b.ts#L2', summary: 'private text' },
+        ],
+      }),
+    ],
+  });
+  const c = out.candidates[0];
+  assert.deepEqual(c.repos, ['o/pub', 'o/other-public']);
+  assert.equal(c.privateRepos, 2);
+  assert.deepEqual(c.evidence[1], { url: '', private: true, summary: '' });
+  assert.equal(c.evidence[0].private, false);
+});
+
+test('clean-result holds back a candidate whose evidence is all private', () => {
+  const out = clean(FINDINGS, {
+    candidates: [
+      cand({ evidence: [{ url: 'https://github.com/o/hidden2/blob/abc1234/b.ts#L2', summary: 'p' }] }),
+      cand({ key: 'k2' }),
+    ],
+  });
+  assert.deepEqual(out.candidates.map((c) => c.key), ['k2']);
+  assert.equal(out.heldBack, 1);
 });
