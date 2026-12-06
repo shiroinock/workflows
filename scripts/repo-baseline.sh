@@ -145,8 +145,10 @@ declined() { # <repo> <ref>
   elif [[ "$text" != *"HTTP 404"* ]]; then
     return 2
   fi
-  prs=$(gh pr list -R "$1" --head "$BRANCH" --state closed --limit 100 --json mergedAt,files \
-    --jq '.[] | select(.mergedAt == null) | .files[].path' 2>/dev/null) || return 2
+  # Not the PRs this script closed itself (an older version closed its own PR with this comment when
+  # nothing was left to delete): that was not the repository declining.
+  prs=$(gh pr list -R "$1" --head "$BRANCH" --state closed --limit 100 --json mergedAt,files,comments \
+    --jq '.[] | select(.mergedAt == null) | select(([.comments[].body] | any(contains("消す退役した呼び出しがもう無い"))) | not) | .files[].path' 2>/dev/null) || return 2
   printf '%s\n' "$prs" | grep .
   return 0
 }
