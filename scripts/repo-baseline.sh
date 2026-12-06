@@ -15,11 +15,6 @@
 #     変えていれば、人の手が入ったものとして触らない。
 #     リポジトリの .github/baseline-skip に書いたテンプレート(1行に1つ、templates/ のファイル名)と、
 #     閉じた(マージしなかった)PR に入っていたファイルは、もう入れない。
-#   - 退役したテンプレート(claude.yml・claude-fix-ci.yml・claude-fix-deps.yml・claude-code-review.yml・
-#     merge-reservation.yml)の呼び出しの写し:.github/workflows に
-#     あり、中身が、退役した共通のジョブ(同じ名前の claude*.yml・claude-review.yml・merge-reservation.yml)を呼ぶだけのものは、
-#     消す PR にする(同じ PR に入れる。ファイルを足すのと同じ手順で、開いたままなら作り直す)。
-#     ほかのジョブや steps を持つファイル、.github/baseline-skip に書いたもの、消す PR を閉じたあとのものは消さない。
 #   - マージ方法はマージコミットのみ(スカッシュとリベースは無効)
 #   - 自動マージを許可、マージ後にブランチを自動削除、「Update branch」ボタンを出す
 #   - シークレットスキャンと push protection(使えないプランでは飛ばす)
@@ -50,24 +45,6 @@ trap 'rm -rf "$work"' EXIT
 RULESET_NAME="main を守る"
 BRANCH="chore/common-workflows"
 SKIP_TOPIC="no-baseline"
-# Templates that were retired (Claude on the PR: @claude, the CI and dependency fixes, the review, and the label マージ予約). They are no longer put
-# into a repository; the names tell an old baseline PR's files from a person's, and a copy of one in
-# a repository is deleted by a PR (retired_deletions) once nothing but the retired shared job is in it.
-RETIRED_TEMPLATES=(claude.yml claude-fix-ci.yml claude-fix-deps.yml claude-code-review.yml merge-reservation.yml)
-# The comment this script leaves when it closes its own deletion PR (nothing left to delete): such a
-# PR is not the repository declining, so declined() does not count its files.
-CLOSED_BY_BASELINE="消す退役した呼び出しがもう無い"
-# Titles of the PRs that delete retired callers: a PR with one of these is this script's own.
-TITLE_DELETE="退役した共通のワークフローの呼び出しを消す"
-TITLE_BOTH="共通のワークフローを入れる・退役した呼び出しを消す"
-# The retired shared job (in shiroinock/workflows/.github/workflows) that a retired template called.
-retired_callee() {
-  case "$1" in
-    claude.yml | claude-fix-ci.yml | claude-fix-deps.yml) echo "$1" ;;
-    claude-code-review.yml) echo claude-review.yml ;;
-    merge-reservation.yml) echo merge-reservation.yml ;;
-  esac
-}
 
 if [ "$#" -gt 0 ]; then
   repos=("$@")
@@ -163,112 +140,20 @@ declined() { # <repo> <ref>
   text=$(gh api "repos/$1/contents/.github/baseline-skip?ref=$2" -H "Accept: application/vnd.github.raw" 2>&1)
   r=$?
   if [ "$r" = 0 ]; then
-    # claude.yml, claude-fix-ci.yml and claude-fix-deps.yml were templates until they were retired: a
-    # baseline-skip line for them meant "do not put it in", not "do not delete it", so it is not read.
-    sed 's/#.*//; s/[[:space:]]//g' <<<"$text" | grep . | grep -vxE 'claude\.yml|claude-fix-ci\.yml|claude-fix-deps\.yml' |
+    sed 's/#.*//; s/[[:space:]]//g' <<<"$text" | grep . |
       while IFS= read -r name; do dest_of "$name"; done
   elif [[ "$text" != *"HTTP 404"* ]]; then
     return 2
   fi
-  # A retired caller counts only when that PR deleted it: a PR that put it in (opened before it was
-  # retired) is no reason to keep it now.
-  local retired_paths t
-  retired_paths=$(for t in "${RETIRED_TEMPLATES[@]}"; do printf '"%s",' "$(dest_of "$t")"; done)
-  prs=$(gh pr list -R "$1" --head "$BRANCH" --state closed --limit 100 --json mergedAt,files,comments \
-    --jq ".[] | select(.mergedAt == null) | select(([.comments[].body] | any(contains(\"$CLOSED_BY_BASELINE\"))) | not) | .files[] | select(.changeType == \"DELETED\" or (.path | IN(${retired_paths%,}) | not)) | .path" 2>/dev/null) || return 2
+  prs=$(gh pr list -R "$1" --head "$BRANCH" --state closed --limit 100 --json mergedAt,files \
+    --jq '.[] | select(.mergedAt == null) | .files[].path' 2>/dev/null) || return 2
   printf '%s\n' "$prs" | grep .
   return 0
 }
 
-# Paths of the retired templates' callers to delete: the file is on the default branch, is not in
-# $3 (the declined paths), and is nothing but a call of the retired shared job (every "uses:" is that
-# job, at any ref, and there is no steps, run or runs-on). Anything else is a person's file and stays.
-# Status 2: could not tell.
-retired_deletions() { # <repo> <ref> <declined paths>
-  local t dest callee r text uses
-  for t in "${RETIRED_TEMPLATES[@]}"; do
-    dest=$(dest_of "$t")
-    callee=$(retired_callee "$t")
-    grep -qxF "$dest" <<<"$3" && continue
-    exists "$1" "$dest" "$2"
-    r=$?
-    [ "$r" = 1 ] && continue
-    [ "$r" = 2 ] && return 2
-    text=$(gh api "repos/$1/contents/$dest?ref=$2" -H "Accept: application/vnd.github.raw" 2>/dev/null) || return 2
-    uses=$(grep -E '^[[:space:]]*uses:' <<<"$text")
-    [ -n "$uses" ] || continue
-    grep -qvE "^[[:space:]]*uses:[[:space:]]*shiroinock/workflows/\\.github/workflows/${callee//./\\.}@" <<<"$uses" && continue
-    grep -qE '^[[:space:]]*(steps|run|runs-on):' <<<"$text" && continue
-    echo "$dest"
-  done
-}
-
-# Nothing is missing, but an open baseline PR may still carry only the retired templates (opened
-# before they were retired): merging it would bring the retired callers in, so close it. A PR that
-# holds anything else is left alone.
-retired_pr_close() { # <full>
-  local full=$1 pr pr_files f r keep title
-  if ! pr=$(gh pr list -R "$full" --head "$BRANCH" --state open --json number,isCrossRepository \
-    --jq '[.[] | select(.isCrossRepository | not)][0].number // empty' 2>/dev/null); then
-    fail "   共通のワークフロー: 開いた PR を確かめられなかった(退役したテンプレートだけの PR を閉じる手順)"
-    return
-  fi
-  [ -n "$pr" ] || return
-  # A PR that deletes a file is a person's cleanup and is left alone, whatever else it holds; except
-  # this script's own PR that deletes only retired callers (below), which is closed when nothing is
-  # left to delete (the callers were changed, declined or already removed since).
-  if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | "\(.status) \(.filename)"' 2>/dev/null); then
-    fail "   共通のワークフロー: PR #$pr のファイルを読めなかった(退役したテンプレートだけの PR を閉じる手順)"
-    return
-  fi
-  [ -n "$pr_files" ] || return
-  if grep -q '^removed ' <<<"$pr_files"; then
-    if ! title=$(gh pr view "$pr" -R "$full" --json title --jq .title 2>/dev/null); then
-      fail "   共通のワークフロー: PR #$pr のタイトルを読めなかった(消すものが無くなった PR を閉じる手順)"
-      return
-    fi
-    [ "$title" = "$TITLE_DELETE" ] || [ "$title" = "$TITLE_BOTH" ] || return
-    # Its files must be retired callers it deletes, or templates it puts in (already there now, so
-    # nothing is missing); anything else in it is a person's, and the PR stays.
-    local tdest
-    while read -r keep f; do
-      if [ "$keep" = removed ]; then
-        for r in "${RETIRED_TEMPLATES[@]}"; do
-          [ "$f" = "$(dest_of "$r")" ] && continue 2
-        done
-        return
-      fi
-      for tdest in "$TEMPLATES_DIR"/*; do
-        [ "$f" = "$(dest_of "$(basename "$tdest")")" ] && continue 2
-      done
-      return
-    done <<<"$pr_files"
-    if gh pr close "$pr" -R "$full" --delete-branch \
-      --comment "${CLOSED_BY_BASELINE}(変えた・消さないと決めた・すでに消えた)ので閉じます(repo-baseline)。" > /dev/null 2>&1; then
-      echo "   共通のワークフロー: 消すものが無くなった退役した呼び出しの PR #$pr を閉じた"
-    else
-      fail "   共通のワークフロー: 消すものが無くなった退役した呼び出しの PR #$pr を閉じられなかった"
-    fi
-    return
-  fi
-  while read -r _ f; do
-    keep=1
-    for r in "${RETIRED_TEMPLATES[@]}"; do
-      [ "$f" = "$(dest_of "$r")" ] && keep=0
-    done
-    [ "$keep" = 1 ] && return
-  done <<<"$pr_files"
-  if gh pr close "$pr" -R "$full" --delete-branch \
-    --comment "退役した共通のワークフロー(PR の上の Claude とマージ予約)だけを入れる PR なので閉じます(repo-baseline)。" > /dev/null 2>&1; then
-    echo "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じた"
-  else
-    fail "   共通のワークフロー: 退役したテンプレートだけの PR #$pr を閉じられなかった"
-  fi
-}
-
 workflows_step() { # <full> <private> <default branch> <empty>
   local full=$1 private=$2 default=$3 empty=$4 t dest r skip=""
-  local files=() updated=() deleted=() deletions_unknown=false skipped_unknown=false
+  local files=() updated=()
   rm -rf "$work/updated"
   if [ "$empty" = false ]; then
     if ! skip=$(declined "$full" "$default"); then
@@ -313,38 +198,20 @@ workflows_step() { # <full> <private> <default branch> <empty>
       r=$?
       [ "$r" = 1 ] && continue
       if [ "$r" = 2 ]; then
-        skipped_unknown=true
         fail "   共通のワークフロー: dept が読めるロックファイルがあるか確かめられなかったので、dept.yml は飛ばす"
         continue
       fi
     fi
     files+=("$t")
   done
-  # Callers of the retired shared jobs go out by the same PR (not in an empty repository). If this
-  # cannot be told, leave the deletions out this time rather than hold back the rest.
-  if [ "$empty" = false ]; then
-    local del
-    if del=$(retired_deletions "$full" "$default" "$skip"); then
-      mapfile -t deleted < <(grep . <<<"$del")
-    else
-      deletions_unknown=true
-      skipped_unknown=true
-      fail "   共通のワークフロー: 退役した呼び出しの写しがあるか確かめられなかったので、削除は飛ばす"
-    fi
-  fi
-  if [ "${#files[@]}" -eq 0 ] && [ "${#updated[@]}" -eq 0 ] && [ "${#deleted[@]}" -eq 0 ]; then
-    if [ "$empty" = false ]; then
-      # Not when something was skipped for want of an answer: the PR may still carry what was skipped.
-      [ "$skipped_unknown" = true ] || retired_pr_close "$full"
-    fi
-    [ "$skipped_unknown" = true ] || echo "   共通のワークフロー: そろっている"
+  if [ "${#files[@]}" -eq 0 ] && [ "${#updated[@]}" -eq 0 ]; then
+    echo "   共通のワークフロー: そろっている"
     return
   fi
   local names
   names=$({
     for t in "${files[@]}"; do basename "$t"; done
     for dest in "${updated[@]}"; do echo "$(basename "$dest") の zizmor のコメント"; done
-    for dest in "${deleted[@]}"; do echo "$(basename "$dest") の削除"; done
   } | paste -sd, -)
 
   if [ "$empty" = true ]; then
@@ -387,75 +254,32 @@ workflows_step() { # <full> <private> <default branch> <empty>
     for t in "${files[@]}"; do dest_of "$(basename "$t")"; done
     printf '%s\n' "${updated[@]}"
   } | grep . | sort -u)
-  # Everything the branch changes: what it puts in, and what it deletes.
-  local wanted_all
-  wanted_all=$({ printf '%s\n' "$wanted"; printf '%s\n' "${deleted[@]}"; } | grep . | sort -u)
 
   if [ -n "$pr" ]; then
     # The open PR is made again on the current default branch, so it carries what the templates are
     # now (the zizmor comments, say) and runs the checks the branch asks for now. Not when it
     # changes a file outside the templates' places (a .github/baseline-skip a person wrote), and not
     # when it already holds the same.
-    local pr_files all_dests removed
+    local pr_files all_dests
     if ! pr_files=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[].filename' 2>/dev/null); then
       fail "   共通のワークフロー: PR #$pr のファイルを読めなかったので飛ばす"
       return
     fi
-    # A PR that deletes a file other than a retired caller (a person's cleanup) is left as it is. One
-    # that deletes only retired callers is this script's own, and is made again below.
-    if ! removed=$(gh api --paginate "repos/$full/pulls/$pr/files" --jq '.[] | select(.status == "removed") | .filename' 2>/dev/null); then
-      fail "   共通のワークフロー: PR #$pr のファイルを読めなかったので飛ばす"
-      return
-    fi
-    # What it deletes must be what this run would delete, or (when it is this script's own PR by its
-    # title) any retired caller: one that no longer qualifies is dropped when the PR is made again.
-    local own_set
-    own_set=$(printf '%s\n' "${deleted[@]}")
-    if [ -n "$removed" ]; then
-      local pr_title
-      if ! pr_title=$(gh pr view "$pr" -R "$full" --json title --jq .title 2>/dev/null); then
-        fail "   共通のワークフロー: PR #$pr のタイトルを読めなかったので飛ばす"
-        return
-      fi
-      if [ "$pr_title" = "$TITLE_DELETE" ] || [ "$pr_title" = "$TITLE_BOTH" ]; then
-        own_set=$(for t in "${RETIRED_TEMPLATES[@]}"; do dest_of "$t"; done)
-      fi
-    fi
-    if [ -n "$removed" ] && [ -n "$(comm -23 <(sort <<<"$removed") <(grep . <<<"$own_set" | sort))" ]; then
-      echo "   共通のワークフロー: 足りない($names)。PR #$pr はファイルを消しているので、触らない"
-      return
-    fi
-    # Its own deletions cannot be told from a person's while the callers could not be listed.
-    if [ -n "$removed" ] && [ "$deletions_unknown" = true ]; then
-      echo "   共通のワークフロー: 足りない($names)。PR #$pr はファイルを消していて、退役した呼び出しを確かめられなかったので、触らない"
-      return
-    fi
     pr_files=$(sort <<<"$pr_files")
-    # The retired templates count as the templates' places too, so that a PR opened before they were
-    # retired is made again without them instead of being left as "a person's work".
-    all_dests=$({
-      for t in "$TEMPLATES_DIR"/*; do dest_of "$(basename "$t")"; done
-      for t in "${RETIRED_TEMPLATES[@]}"; do dest_of "$t"; done
-    } | sort)
+    all_dests=$(for t in "$TEMPLATES_DIR"/*; do dest_of "$(basename "$t")"; done | sort)
     if [ -n "$(comm -23 <(grep . <<<"$pr_files") <(grep . <<<"$all_dests"))" ]; then
       echo "   共通のワークフロー: 足りない($names)。PR #$pr はテンプレートのほかのファイルも変えているので、触らない"
       return
     fi
-    if [ "$pr_files" = "$wanted_all" ]; then
+    if [ "$pr_files" = "$wanted" ]; then
       local same=true
       while IFS= read -r dest; do
-        [ -n "$dest" ] || continue
         if ! gh api "repos/$full/contents/$dest?ref=$BRANCH" -H "Accept: application/vnd.github.raw" > "$work/branch" 2>/dev/null ||
           ! cmp -s "$work/branch" "$work/want/$dest"; then
           same=false
           break
         fi
       done <<<"$wanted"
-      # A deletion is the same when the file is gone from the branch (404; any other error is "differs").
-      for dest in "${deleted[@]}"; do
-        exists "$full" "$dest" "$BRANCH"
-        [ "$?" = 1 ] || same=false
-      done
       if [ "$same" = true ]; then
         echo "   共通のワークフロー: 足りない($names)。PR #$pr がもうある"
         return
@@ -470,16 +294,9 @@ workflows_step() { # <full> <private> <default branch> <empty>
     fail "   共通のワークフロー: 既定ブランチを読めなかった"
     return
   fi
-  entries=$({
-    while IFS= read -r dest; do
-      [ -n "$dest" ] || continue
-      jq -Rs --arg p "$dest" '{path: $p, mode: "100644", type: "blob", content: .}' < "$work/want/$dest"
-    done <<<"$wanted"
-    # A null sha deletes the path from base_tree.
-    for dest in "${deleted[@]}"; do
-      jq -n --arg p "$dest" '{path: $p, mode: "100644", type: "blob", sha: null}'
-    done
-  } | jq -s .)
+  entries=$(while IFS= read -r dest; do
+    jq -Rs --arg p "$dest" '{path: $p, mode: "100644", type: "blob", content: .}' < "$work/want/$dest"
+  done <<<"$wanted" | jq -s .)
   if ! tree=$(jq -n --arg b "$base_tree" --argjson e "$entries" '{base_tree: $b, tree: $e}' |
       gh api "repos/$full/git/trees" --input - --jq .sha 2>/dev/null) ||
     ! commit=$(jq -n --arg t "$tree" --arg p "$base" --arg m "共通のワークフローを合わせる" '{message: $m, tree: $t, parents: [$p]}' |
@@ -500,14 +317,6 @@ workflows_step() { # <full> <private> <default branch> <empty>
       return
     fi
   fi
-  local title="共通のワークフローを入れる"
-  if [ "${#deleted[@]}" -gt 0 ]; then
-    if [ "${#files[@]}" -eq 0 ] && [ "${#updated[@]}" -eq 0 ]; then
-      title=$TITLE_DELETE
-    else
-      title=$TITLE_BOTH
-    fi
-  fi
   local body dept_note=""
   for t in "${files[@]}"; do
     [ "$(basename "$t")" = dept.yml ] || continue
@@ -518,7 +327,7 @@ workflows_step() { # <full> <private> <default branch> <empty>
   [![dept](https://github.com/$full/raw/dept-badge/dept.svg)](https://github.com/$full/blob/dept-badge/dept.md)
   \`\`\`"
   done
-  local added_list="" updated_list="" deleted_list=""
+  local added_list="" updated_list=""
   [ "${#files[@]}" -gt 0 ] && added_list="
 入れるもの:
 
@@ -529,30 +338,22 @@ $(for t in "${files[@]}"; do echo "- \`$(dest_of "$(basename "$t")")\`"; done)
 
 $(for dest in "${updated[@]}"; do echo "- \`$dest\`"; done)
 "
-  [ "${#deleted[@]}" -gt 0 ] && deleted_list="
-消すもの(退役した共通のジョブ ― PR の上の Claude(@claude・CI と依存の更新の自動修正・レビュー)とラベル「マージ予約」 ― を呼ぶだけの写しで、いまは何もしません):
-
-$(for dest in "${deleted[@]}"; do echo "- \`$dest\`"; done)
-
-マージする前に、ルールセットの必須の検査に \`review / verdict\` が残っていないことを確かめてください(残っていると、この PR 自体がその検査を待ち続けます)。\`gh workflow disable\` で止めてあるものも、ファイルは消してかまいません。
-"
   body="shiroinock/workflows の \`templates/\` に合わせます(\`repo-baseline\` が出した PR です)。
-$added_list$updated_list$deleted_list
-- すでにあるファイルは、上の zizmor のコメントと、消すもののほかは書き換えていません。
+$added_list$updated_list
+- すでにあるファイルは、上の zizmor のコメントのほかは書き換えていません。
 - \`.github/workflows\` を変える PR なので、手で見てマージします。
 - 開いている間は、見回りがこの PR を今の既定ブランチと今のテンプレートに合わせて作り直します(中身が同じなら触りません)。このブランチでテンプレートの写しを書き換えても、作り直すと戻ります。
 - 入れたくないものは、このブランチで消し、そのファイル名(\`templates/\` での名前、例 \`pinact.yml\`)を \`.github/baseline-skip\` に1行ずつ書いてからマージします。書かないと、次の見回りでまた入れる PR が出ます。
-- 消すだけの PR で、消さずに残したいファイルは、そのファイル名(\`claude-code-review.yml\`・\`merge-reservation.yml\`)を \`.github/baseline-skip\` に書くか、この PR を閉じます(\`claude.yml\`・\`claude-fix-ci.yml\`・\`claude-fix-deps.yml\` は \`baseline-skip\` を読まないので、残すならこの PR を閉じます。閉じると、消された退役した呼び出しはもう消す PR に入りません)。
 - この PR を閉じる(マージしない)と、ここにあるファイルはもう入れません。あとから共通に足されたテンプレートは、また PR で出ます。
 - このリポジトリに共通の設定を一切入れたくないときは、トピック \`$SKIP_TOPIC\` を付けます。$dept_note"
   if [ -n "$pr" ]; then
-    if gh pr edit "$pr" -R "$full" --title "$title" --body "$body" > /dev/null 2>&1; then
+    if gh pr edit "$pr" -R "$full" --title "共通のワークフローを入れる" --body "$body" > /dev/null 2>&1; then
       echo "   共通のワークフロー: PR #$pr を今のテンプレートに合わせて作り直した($names)"
     else
       fail "   共通のワークフロー: PR #$pr のブランチは作り直したが、本文を直せなかった"
     fi
   elif pr=$(gh pr create -R "$full" --head "$BRANCH" --base "$default" \
-      --title "$title" --body "$body" 2>/dev/null); then
+      --title "共通のワークフローを入れる" --body "$body" 2>/dev/null); then
     echo "   共通のワークフロー: PR を出した($names): $(show_url "$pr")"
   else
     fail "   共通のワークフロー: PR を出せなかった"
