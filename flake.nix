@@ -84,6 +84,9 @@
             renovate-config-validator renovate/default.json templates/renovate.json renovate.json
             echo "== node --check"
             node --check scripts/harvest-findings.mjs
+            node --check scripts/harvest-summary.mjs
+            echo "== node --test: harvest"
+            node --test scripts/harvest.test.mjs
             echo "== shellcheck: scripts"
             shellcheck -s bash scripts/*.sh
             echo "== ast-grep: the shared rules and their tests"
