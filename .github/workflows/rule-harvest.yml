@@ -244,7 +244,7 @@ jobs:
             if [ -n "$found" ]; then
               seen=$(gh issue view "$(jq -r .number <<<"$found")" --json body,comments \
                 --jq '[.body, (.comments[].body)] | join("\n")')
-              c=$(jq -c --arg seen "$seen" '.evidence |= map(select(.private or ($seen | contains(.url) | not)))' <<<"$c")
+              c=$(jq -c --arg seen "$seen" '.evidence |= map(select(.private or (.url as $u | $seen | contains("(" + $u + ")") | not)))' <<<"$c")
               if ! jq -e 'any(.evidence[]; .private | not)' <<<"$c" >/dev/null; then
                 echo "$key に新しい指摘は無いので、書かない"
                 continue
