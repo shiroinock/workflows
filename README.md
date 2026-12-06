@@ -88,8 +88,8 @@ PR の上での Claude(`@claude`・CI と依存の更新の自動修正・レビ
    gh search code --owner shiroinock "shiroinock/workflows/.github/workflows/merge-reservation.yml"
    ```
 
-   このリポジトリ自身のファイル以外が出なければよい。ファイルを残すと決めたリポジトリ(`.github/baseline-skip` に書いたもの、ほかのジョブと混ぜてあるもの)は、手で直してから進む。
-3. このリポジトリで、次を消す PR を出す:呼ばれる側の `.github/workflows/claude.yml`・`claude-fix-ci.yml`・`claude-fix-deps.yml`・`claude-review.yml`・`merge-reservation.yml`(呼ぶ側が無ければ、呼ばれる側も要らない)、`scripts/repo-baseline.sh` の `RETIRED_TEMPLATES`・`retired_callee`・`retired_deletions`・`retired_pr_close`・`TITLE_DELETE`・`TITLE_BOTH`・`CLOSED_BY_BASELINE`・`deleted`/`deletions_unknown`/`skipped_unknown`・`declined()` の退役のパスの絞り込み(`retired_paths`)・既存 PR の作り直しの `own_set` と、それを呼ぶところ(`RETIRED_TEMPLATES` だけを消すと、`declined()` の `IN()` が空になって壊れるので、全部同時に消す)、この README の退役の行と、この節。`rule-harvest.yml` が使うシークレット `CLAUDE_CODE_OAUTH_TOKEN` は、このリポジトリのぶんだけ残す(ほかのリポジトリのぶんの削除は、ユーザーが決める)。
+   このリポジトリ自身のファイル以外が出なければよい。ファイルを残すと決めたリポジトリ(`claude-code-review.yml`・`merge-reservation.yml` を `.github/baseline-skip` に書いたもの、ほかのジョブと混ぜてあるもの)は、手で直してから進む。
+3. このリポジトリで、次を消す PR を出す:呼ばれる側の `.github/workflows/claude.yml`・`claude-fix-ci.yml`・`claude-fix-deps.yml`・`claude-review.yml`・`merge-reservation.yml`(呼ぶ側が無ければ、呼ばれる側も要らない)、`scripts/repo-baseline.sh` の `RETIRED_TEMPLATES`・`retired_callee`・`retired_deletions`・`retired_pr_close`・`TITLE_DELETE`・`TITLE_BOTH`・`CLOSED_BY_BASELINE`・`deleted`/`deletions_unknown`/`skipped_unknown`・`declined()` の退役のパスの絞り込み(`retired_paths`)・既存 PR の作り直しの `own_set` と、それを呼ぶところ(`RETIRED_TEMPLATES` だけを消すと、`declined()` の `IN()` が空になって壊れるので、全部同時に消す)、この README の退役の行と、この節。`rule-harvest.yml` が使うシークレット `CLAUDE_CODE_OAUTH_TOKEN` は、このリポジトリのぶんだけ残す(ほかのリポジトリのぶんの削除は、ユーザーが決める)。`declined()` の `claude.yml`・`claude-fix-ci.yml`・`claude-fix-deps.yml` の絞り込みも同時に消す。
 
 ## レビューの指摘を静的解析に回すサイクル
 
