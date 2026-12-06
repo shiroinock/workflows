@@ -1,7 +1,7 @@
 // node --test scripts/
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseNits } from './harvest-findings.mjs';
+import { around, parseNits, parsePermalink } from './harvest-findings.mjs';
 import { group, keyOf, summarize } from './harvest-summary.mjs';
 
 const OLD = `<!-- claude-review-nits pr=24 -->
@@ -79,4 +79,18 @@ test('summarize writes a number as a full-width ＃ (no link to an issue here) a
   assert.match(body, /＃12 を直す/);
   assert.doesNotMatch(body, /- #12/);
   assert.match(body, /2 個のリポジトリは読めなかった/);
+});
+
+test('parsePermalink reads the commit, path and line a link names', () => {
+  assert.deepEqual(parsePermalink('https://github.com/o/r/blob/9e6e34a/a%20b/c.ts#L17'), { sha: '9e6e34a', path: 'a b/c.ts', line: 17 });
+  assert.deepEqual(parsePermalink('https://github.com/o/r/blob/9e6e34a/README.md'), { sha: '9e6e34a', path: 'README.md', line: null });
+  assert.equal(parsePermalink('https://github.com/o/r/issues/3'), null);
+});
+
+test('around numbers the lines near the one named, and gives null outside the file', () => {
+  const text = Array.from({ length: 30 }, (_, i) => `l${i + 1}`).join('\n');
+  const out = around(text, 10, 2);
+  assert.equal(out, '8: l8\n9: l9\n10: l10\n11: l11\n12: l12');
+  assert.equal(around(text, 99), null);
+  assert.equal(around(text, null), null);
 });
