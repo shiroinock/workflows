@@ -65,3 +65,18 @@ test('summarize counts a private finding but prints none of it', () => {
   assert.doesNotMatch(body, /@someone|<!-- x/);
   assert.match(body, /^<!-- harvest-summary -->/);
 });
+
+test('summarize writes a number as a full-width ＃ (no link to an issue here) and says how many repositories were unreadable', () => {
+  const body = summarize(
+    {
+      since: '2026-01-01T00:00:00.000Z',
+      sinceDays: 14,
+      failed: 2,
+      items: [{ repo: 'o/pub', private: false, pr: 1, where: 'a.ts:1', url: 'https://github.com/o/pub/blob/s/a.ts#L1', commentUrl: 'https://github.com/o/pub/issues/2#c', text: '#12 を直す' }],
+    },
+    { today: '2026-01-15' },
+  );
+  assert.match(body, /＃12 を直す/);
+  assert.doesNotMatch(body, /- #12/);
+  assert.match(body, /2 個のリポジトリは読めなかった/);
+});

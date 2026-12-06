@@ -10,11 +10,13 @@
 // repository name or link; it is only counted.
 
 import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const MAX_BODY = 60000; // an issue body holds 65536 characters
 
 // Text safe to put in a public issue: no mention, no HTML comment, one line.
-const clean = (s) => s.replace(/@/g, '＠').replace(/<!--/g, '&lt;!--').replace(/[\r\n]+/g, ' ');
+// A bare #12 would link to an issue of this repository, so it is written with a full-width ＃.
+const clean = (s) => s.replace(/@/g, '＠').replace(/#(?=\d)/g, '＃').replace(/<!--/g, '&lt;!--').replace(/[\r\n]+/g, ' ');
 
 // What identifies a finding: its words, without the sentences that only say why it was set aside.
 export function keyOf(text) {
@@ -39,7 +41,7 @@ export function group(items) {
   return [...groups.values()].sort((a, b) => b.length - a.length);
 }
 
-export function summarize({ since, sinceDays, items }, { today, runUrl }) {
+export function summarize({ since, sinceDays, items, failed = 0 }, { today, runUrl }) {
   const lines = [
     '<!-- harvest-summary -->',
     `${today} の収集です。\`${since.slice(0, 10)}\` 以降(${sinceDays} 日)に、各リポジトリの issue「あとで直す」のコメントに書かれた、直していない指摘(\`- [ ]\`)を集めました。毎週月曜に、この本文を書き直します。`,
@@ -62,13 +64,14 @@ export function summarize({ since, sinceDays, items }, { today, runUrl }) {
       }
     }
   }
+  if (failed > 0) lines.push('', `${failed} 個のリポジトリは読めなかったので、そのぶんは入っていません(実行のログを見る)。`);
   if (runUrl) lines.push('', `[この集計を作った実行](${runUrl})`);
   let body = lines.join('\n');
   if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY)}\n\n(長いので、ここで切りました)`;
   return body;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [input, out, runUrl] = process.argv.slice(2);
   if (!input || !out) {
     console.error('usage: node scripts/harvest-summary.mjs <findings.json> <out.md> [<run url>]');
