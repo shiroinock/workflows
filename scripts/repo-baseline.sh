@@ -381,14 +381,16 @@ label_step() { # <repo>
       echo "   ラベル「$LABEL_NAME」: ある(色や説明が違うが、書き換えない)"
     fi
   elif [[ "$out" == *"HTTP 404"* ]]; then
-    if gh api -X POST "repos/$full/labels" --silent -f name="$LABEL_NAME" -f color="$LABEL_COLOR" \
-        -f description="$LABEL_DESC" 2>/dev/null; then
+    if out=$(gh api -X POST "repos/$full/labels" --silent -f name="$LABEL_NAME" -f color="$LABEL_COLOR" \
+        -f description="$LABEL_DESC" 2>&1); then
       echo "   ラベル「$LABEL_NAME」: 作成"
+    elif [[ "$out" == *"already_exists"* ]]; then
+      echo "   ラベル「$LABEL_NAME」: ある"
     else
-      fail "   ラベル「$LABEL_NAME」: 作れなかった"
+      fail "   ラベル「$LABEL_NAME」: 作れなかった — $(detail "$out")"
     fi
   else
-    fail "   ラベル「$LABEL_NAME」: あるか確かめられなかったので触らない"
+    fail "   ラベル「$LABEL_NAME」: あるか確かめられなかったので触らない — $(detail "$out")"
   fi
 }
 
