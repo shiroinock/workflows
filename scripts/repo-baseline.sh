@@ -22,6 +22,8 @@
 #   - ルールセット「main を守る」: デフォルトブランチの削除と force push を禁止し、PR を必須にする
 #     (承認は 0 人、マージコミットのみ)。同名のルールセットが既にあれば触らない。
 #     空のリポジトリに最初のコミットを入れたあとで作る。
+#   - ラベル「あとで直す」(手元のレビューで見送った小さい指摘を集める issue に付ける)。
+#     既にあれば作らない(色や説明が違っても書き換えず、違うことだけ知らせる)。
 #
 # 環境変数:
 #   OWNER                 対象のアカウント(既定 shiroinock)
@@ -43,6 +45,9 @@ ZIZMOR_IGNORES_AWK="${ZIZMOR_IGNORES_AWK:?ZIZMOR_IGNORES_AWK が無い(nix run g
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 RULESET_NAME="main を守る"
+LABEL_NAME="あとで直す"
+LABEL_COLOR="c5def5"
+LABEL_DESC="Claude のレビューで見つかった小さい指摘"
 BRANCH="chore/common-workflows"
 SKIP_TOPIC="no-baseline"
 
@@ -362,6 +367,31 @@ $added_list$updated_list
   fi
 }
 
+# Creates the label when it is not there. One that is there is left alone, whatever its color and
+# description; a difference is only reported. Any error other than 404 is not "not there".
+label_step() { # <repo>
+  local full=$1 path out color desc
+  path="repos/$full/labels/$(jq -rn --arg n "$LABEL_NAME" '$n | @uri')"
+  if out=$(gh api "$path" 2>&1); then
+    color=$(jq -r '.color // ""' <<<"$out")
+    desc=$(jq -r '.description // ""' <<<"$out")
+    if [ "$color" = "$LABEL_COLOR" ] && [ "$desc" = "$LABEL_DESC" ]; then
+      echo "   ラベル「$LABEL_NAME」: ある"
+    else
+      echo "   ラベル「$LABEL_NAME」: ある(色や説明が違うが、書き換えない)"
+    fi
+  elif [[ "$out" == *"HTTP 404"* ]]; then
+    if gh api -X POST "repos/$full/labels" --silent -f name="$LABEL_NAME" -f color="$LABEL_COLOR" \
+        -f description="$LABEL_DESC" 2>/dev/null; then
+      echo "   ラベル「$LABEL_NAME」: 作成"
+    else
+      fail "   ラベル「$LABEL_NAME」: 作れなかった"
+    fi
+  else
+    fail "   ラベル「$LABEL_NAME」: あるか確かめられなかったので触らない"
+  fi
+}
+
 hide=false
 show_url() { if [ "$hide" = true ]; then echo "(非公開)"; else echo "$1"; fi; }
 detail() { if [ "$hide" = true ]; then echo "(非公開)"; else printf '%s' "$1" | tail -1; fi; }
@@ -431,6 +461,8 @@ JSON
   else
     fail "   ルールセット: 失敗 — $(detail "$out")"
   fi
+
+  label_step "$full"
 done
 
 if [ "$failures" -gt 0 ]; then
