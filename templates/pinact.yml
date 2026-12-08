@@ -7,6 +7,7 @@ name: アクションの固定
 
 on:
   # Every PR, not only ones that touch .github: a required check has to report on all of them.
+  # The shared job itself skips the steps a PR cannot matter to (see shiroinock/workflows).
   pull_request:
 
 permissions: {}
