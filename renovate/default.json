@@ -106,11 +106,13 @@
     {
       "description": "自動マージを許すのは、ルールセットの必須の検査にテストの CI(pinact 以外)があるリポジトリだけ。ここに並べたもの以外(必須の検査が無い・pinact だけ・repo-new で作った新しいもの)は自動マージを切る。許すリポジトリを増やすときは、必須の検査にテストの CI を足してから、下の「!」の一覧に足す。すべて否定のパターンなので、一覧に無いリポジトリがすべて当たる",
       "matchRepositories": [
+        "!shiroinock/agent-plugins",
         "!shiroinock/darts-platform",
         "!shiroinock/Darts-Score-Trainer",
         "!shiroinock/DartsBarrelsDatabase",
         "!shiroinock/dept",
         "!shiroinock/disk-sweep",
+        "!shiroinock/ja-readability",
         "!shiroinock/keycap-studio",
         "!shiroinock/lievre",
         "!shiroinock/life-platform",
