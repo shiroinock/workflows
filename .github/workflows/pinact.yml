@@ -12,7 +12,8 @@
 # Both run in one job: each takes seconds, and every job is billed as at least a minute in a
 # private repository. The check keeps its name (pinact / pinact), which repositories require.
 # The job always starts, but a pull request that changes no workflow (and no action.yml) skips the
-# pinact step, and one that changes only Markdown and docs/ skips the static rules; with neither
+# pinact step (unless the repository has its own pinact config), and one that changes only Markdown
+# skips the static rules (a rule for Markdown would need this condition changed); with neither
 # to run, Nix is not installed either. The caller must not filter on paths: a required check that
 # does not start never reports, and the merge waits for ever.
 # Call it from templates/pinact.yml.
@@ -57,13 +58,15 @@ jobs:
         run: |
           pin=true
           rules=true
-          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null && files=$(git diff --name-only 'HEAD^1' HEAD); then
-            # pinact reads workflows and composite actions (and its own config).
-            if ! printf '%s\n' "$files" | grep -Eq '^\.github/|^\.pinact\.yaml$|(^|/)action\.ya?ml$'; then
+          # core.quotePath=false: a path with non-ASCII characters is not quoted and escaped.
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null && files=$(git -c core.quotePath=false diff --name-only 'HEAD^1' HEAD); then
+            # pinact reads workflows and composite actions (and its own config). A repository with
+            # its own config may point it anywhere, so then it always runs.
+            if [ ! -f .pinact.yaml ] && [ ! -f .github/pinact.yaml ] && ! grep -Eq '^\.github/|^\.pinact\.yaml$|(^|/)action\.ya?ml$' <<< "$files"; then
               pin=false
             fi
-            # The static rules read code: anything but Markdown and docs/.
-            if ! printf '%s\n' "$files" | grep -Evq '\.md$|^docs/|^$'; then
+            # The static rules read code: anything but Markdown.
+            if ! grep -Evq '\.md$|^$' <<< "$files"; then
               rules=false
             fi
           fi
