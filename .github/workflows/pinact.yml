@@ -11,6 +11,11 @@
 #
 # Both run in one job: each takes seconds, and every job is billed as at least a minute in a
 # private repository. The check keeps its name (pinact / pinact), which repositories require.
+# The job always starts, but a pull request that changes no workflow (and no action.yml) skips the
+# pinact step (unless the repository has its own pinact config), and one that changes only Markdown
+# skips the static rules (a rule for Markdown would need this condition changed); with neither
+# to run, Nix is not installed either. The caller must not filter on paths: a required check that
+# does not start never reports, and the merge waits for ever.
 # Call it from templates/pinact.yml.
 #
 # pinact, ast-grep and the rules come from this repository's flake at workflows_ref, so the
@@ -39,8 +44,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+          # A pull request's merge commit has the base as its first parent: two commits are enough
+          # to list the files the PR changes, without a token.
+          fetch-depth: 2
+
+      # Decide what is worth running. The job and its name stay (a required check has to report on
+      # every PR), but the steps that need Nix are skipped for a PR that cannot matter to them.
+      # Anything but a pull request, or a checkout that is not a merge commit, runs everything.
+      - name: 変わったファイルを確かめる
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          pin=true
+          rules=true
+          # core.quotePath=false: a path with non-ASCII characters is not quoted and escaped.
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null && files=$(git -c core.quotePath=false diff --name-only 'HEAD^1' HEAD); then
+            # pinact reads workflows and composite actions (and its own config). A repository with
+            # its own config may point it anywhere, so then it always runs.
+            if [ ! -f .pinact.yaml ] && [ ! -f .github/pinact.yaml ] && ! grep -Eq '^\.github/|^\.pinact\.yaml$|(^|/)action\.ya?ml$' <<< "$files"; then
+              pin=false
+            fi
+            # The static rules read code: anything but Markdown.
+            if ! grep -Evq '\.md$|^$' <<< "$files"; then
+              rules=false
+            fi
+          fi
+          echo "pinact を流す:$pin / 静的ルールを流す:$rules"
+          {
+            echo "pin=$pin"
+            echo "rules=$rules"
+          } >> "$GITHUB_OUTPUT"
+
+      - if: ${{ steps.scope.outputs.pin == 'true' || steps.scope.outputs.rules == 'true' }}
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
       - name: pinact で確かめる
+        if: ${{ steps.scope.outputs.pin == 'true' }}
         env:
           REF: ${{ inputs.workflows_ref }}
           # Only to look up the SHA of an unpinned action for the error message; read-only.
@@ -60,7 +99,7 @@ jobs:
 
       # Also after pinact failed, so that one push shows both.
       - name: 共通の静的ルールで確かめる
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.rules == 'true' }}
         env:
           REF: ${{ inputs.workflows_ref }}
         run: |
